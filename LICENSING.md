@@ -6,8 +6,9 @@ corresponding source under the same licence, including the submodules.
 
 | What | Licence | Where |
 | --- | --- | --- |
-| Deviant's own code: `app/app.c`, `app/app.h`, `app/dsp/fpl_port.h`, `build.sh`, `tests/`, `app/tests/` | GPL-3.0-only | `LICENSE` |
-| From FM-PLAITS by @narti_live ([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits)), adapted: `app/gen.c`, `app/gen.h`, `app/dsp/fpl_*.c`, `app/dsp/fpl_*.h` | GPL-3.0-only (see below) | `LICENSE` |
+| Deviant's own code: `app/app.c`, `app/app.h`, `app/params.c`, `app/dsp/fpl_port.h`, `build.sh`, `tests/`, `app/tests/` | GPL-3.0-only | `LICENSE` |
+| From FM-PLAITS by @narti_live ([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits)), adapted: `app/dsp/fpl_*.c`, `app/dsp/fpl_*.h` | GPL-3.0-only (see below) | `LICENSE` |
+| The Rajdhani typeface: `app/fonts/Rajdhani-*.ttf` (from [google/fonts](https://github.com/google/fonts/tree/main/ofl/rajdhani)), rendered into the firmware's fonts | SIL Open Font License 1.1, Copyright 2014 Indian Type Foundry | `app/fonts/Rajdhani-OFL.txt` |
 | The synthesis algorithms in `app/dsp/fpl_voice.c`: C ports of Mutable Instruments Plaits | MIT, Copyright 2016-2021 Emilie Gillet (notice kept in the file) | `LICENSES/MIT-Plaits.txt` |
 | fm1-base: `base/` (a git submodule) | MPL-2.0, per file | `base/LICENSE`, `LICENSES/MPL-2.0.txt` |
 | felucca-bsp: `base/bsp/` (fm1-base's submodule) | MPL-2.0, per file | `base/bsp/LICENSE` |

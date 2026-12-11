@@ -13,4 +13,7 @@ cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
 [ -f base/tools/build.py ] || { echo "build.sh: no fm1-base in base/ (git submodule update --init --recursive)"; exit 1; }
 "$PY" -c 'import PIL' 2>/dev/null || { echo "build.sh: $PY has no Pillow (pip3 install Pillow)"; exit 1; }
+# the screen's type: Rajdhani (SIL OFL 1.1, app/fonts), as fm1-base's "rajdhani" font set
+export X0X_FONTSET="${X0X_FONTSET:-rajdhani}"
+export X0X_FONT_DIRS="${X0X_FONT_DIRS:-$PWD/app/fonts}"
 exec "$PY" base/tools/build.py app "$@"

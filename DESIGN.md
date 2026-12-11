@@ -76,6 +76,24 @@ and pressure. Each button opens the page its label names; pressing it again step
 HOME shows the preset's number and name, the engine, the scope and the four values. Every page keeps the header
 (preset, engine, BPM, held notes) and the knob row from today's screens.
 
+## The look
+
+Black screen. Each section has its own accent, so the colour says where you are; a darker shade of it marks the
+second row (SEL) and secondary marks:
+
+| Section | Pages | Accent |
+| --- | --- | --- |
+| Sound | HOME, OSCILLATOR | acid lime `#C8F03C` |
+| Shape | FILTER, AMP ENV, MOD ENV | amber `#FFA62B` |
+| Modulation | LFO, MATRIX, CYC ENV | cyan `#34D2F0` |
+| Effects | REVERB, DELAY | violet `#B98CFF` |
+| Settings | GLOBAL, MIDI, SAVE | ink |
+
+Shared: ink `#EDEAE0` (names, labels), greys, and an alert pink `#FF3D7F` (negative matrix amounts, unsaved edits,
+the clock running, the CPU high). Type: Rajdhani (SIL OFL, `app/fonts`, fm1-base's "rajdhani" font set, chosen in
+`build.sh`); knob labels and hints in its small size. Inspired by the MicroFreak's character, not copied from
+Arturia's colours, type or graphics.
+
 ## MIDI
 
 - **In:** notes on the GLOBAL channel (or omni) with velocity; pitch bend; mod wheel (CC 1, a mod source from v0.3);

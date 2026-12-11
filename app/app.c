@@ -786,13 +786,17 @@ void app_init(void)
 }
 
 /* -------------------------------------------------------------------- UI --- */
-/* Black screen, white / yellow / orange / red: FM-PLAITS's colours. */
-#define D_YELLOW RGB(255, 214, 0)
-#define D_ORANGE RGB(255, 120, 0)
-#define D_RED RGB(235, 28, 32)
-#define D_GRAY RGB(128, 128, 128)
-#define D_DIM RGB(64, 64, 64)
-#define D_CELL RGB(24, 24, 24)
+/* Colour by section (DESIGN.md): each section's accent (D_ACC) and a darker one for the second row and secondary
+ * marks (D_ACC2), set for the page drawn (section_colours); ink, greys and an alert pink (D_ALERT: negative amounts,
+ * unsaved edits, the clock running, the CPU high) are shared. Type: Rajdhani (build.sh) */
+static uint16_t acc1 = RGB(200, 240, 60), acc2 = RGB(128, 168, 38);
+#define D_ACC acc1
+#define D_ACC2 acc2
+#define D_ALERT RGB(255, 61, 127)
+#define D_INK RGB(237, 234, 224)
+#define D_GRAY RGB(140, 138, 132)
+#define D_DIM RGB(92, 92, 92)
+#define D_CELL RGB(26, 26, 26)
 
 static struct {
     uint8_t page, back;                  /* the page shown; the one SAVE returns to */
@@ -1327,16 +1331,16 @@ static void header(void)
     int32_t x;
     cv_begin(240, 32, C_BLACK);
     slot_text(slot, t);
-    x = cv_text(6, 1, &FONT_B, t, D_YELLOW);
-    x = cv_text(x + 6, 1, &FONT_B, ed_name, C_WHITE);
+    x = cv_text(6, 1, &FONT_B, t, D_ACC);
+    x = cv_text(x + 6, 1, &FONT_B, ed_name, D_INK);
     if (ui.dirty)
-        cv_text(x + 2, 1, &FONT_B, "*", D_ORANGE);
+        cv_text(x + 2, 1, &FONT_B, "*", D_ALERT);
     cv_text(6, 19, &FONT_XS, PAGE[ui.page].name, D_GRAY);
     for (i = 0; i < NPAGES - 1u; i++)
-        cv_rect(86 + (int32_t)i * 7, 22, 5, 5, i == ui.page ? D_YELLOW : D_DIM);
+        cv_rect(86 + (int32_t)i * 7, 22, 5, 5, i == ui.page ? D_ACC : D_DIM);
     int_text((int32_t)bpm, t);
     text_cat(t, ext_on ? " EXT" : " BPM");
-    cv_text(236 - text_w(&FONT_XS, t), 19, &FONT_XS, t, running ? D_RED : ext_on ? C_WHITE : D_GRAY);
+    cv_text(236 - text_w(&FONT_XS, t), 19, &FONT_XS, t, running ? D_ALERT : ext_on ? D_INK : D_GRAY);
     cv_rect(0, 31, 240, 1, D_CELL);
     cv_blit(0, 0);
 }
@@ -1354,17 +1358,17 @@ static void page_home(void)
     char t[16];
     uint32_t i;
     int32_t prev = 0;
-    cv_text(8, 2, &FONT_M, fpl_engine_name((unsigned)val[PR_ENGINE]), D_ORANGE);
+    cv_text(8, 2, &FONT_M, fpl_engine_name((unsigned)val[PR_ENGINE]), D_ACC);
     for (i = 0; i < 224u; i++) {         /* the scope */
         int32_t y = 92 - ui.scope[i], a = i ? prev : y, lo = a < y ? a : y, hi = a < y ? y : a;
-        cv_rect(8 + (int32_t)i, lo, 1, hi - lo + 1, D_YELLOW);
+        cv_rect(8 + (int32_t)i, lo, 1, hi - lo + 1, D_ACC);
         prev = y;
     }
     cv_rect(8, 92, 224, 1, D_CELL);
-    bar(8, 142, 160, 6, (int32_t)(fpl_env_view * 100.0f), 0, 100, D_ORANGE);   /* the amp envelope */
+    bar(8, 142, 160, 6, (int32_t)(fpl_env_view * 100.0f), 0, 100, D_ACC2);   /* the amp envelope */
     if (nheld) {
         note_text((int)(fpl_note_view + 0.5f), t);
-        cv_text(232 - text_w(&FONT_B, t), 132, &FONT_B, t, C_WHITE);
+        cv_text(232 - text_w(&FONT_B, t), 132, &FONT_B, t, D_INK);
     }
     text_cpy(t, "OCT ");
     signed_text(octave, t + 4);
@@ -1375,7 +1379,7 @@ static void page_env(int a, int d, int s, int r, int lpg)   /* the envelope's sh
 {
     int32_t x0 = 8, y0 = 120, h = 100, w_a = 4 + val[a] * 50 / 127, w_d = 4 + val[d] * 50 / 127, w_s = 40,
             w_r = 4 + val[r] * 50 / 127, ys = y0 - val[s] * h / 127, x, i;
-    uint16_t c = lpg ? D_ORANGE : D_YELLOW;
+    uint16_t c = lpg ? D_ACC2 : D_ACC;
     for (i = 0; i < w_a; i++)
         cv_rect(x0 + i, y0 - i * h / w_a, 1, i * h / w_a + 1, c);
     x = x0 + w_a;
@@ -1412,9 +1416,9 @@ static void page_filter(void)            /* an idea of the response: the type, c
         if (y < 10)
             y = 10;
         if (y < 130)
-            cv_rect(x, y, 1, 130 - y, D_YELLOW);
+            cv_rect(x, y, 1, 130 - y, D_ACC);
     }
-    cv_rect(xc, 4, 1, 126, D_ORANGE);
+    cv_rect(xc, 4, 1, 126, D_ACC2);
     cv_text(8, 136, &FONT_XS, "SEL HELD: ENV AMOUNT, VELOCITY", D_DIM);
 }
 
@@ -1431,9 +1435,9 @@ static void page_list(void)              /* the page's parameters, both rows */
         if (i >= 4u)
             shift_row = 1;
         param_text(p, t);
-        cv_text(8, y, &FONT_XS, PARAM[p].label, i < 4u ? C_WHITE : D_GRAY);
-        cv_text(84, y, &FONT_XS, t, i < 4u ? D_YELLOW : D_ORANGE);
-        bar(150, y + 4, 82, 5, val[p], PARAM[p].lo, PARAM[p].hi, i < 4u ? D_YELLOW : D_ORANGE);
+        cv_text(8, y, &FONT_XS, PARAM[p].label, i < 4u ? D_INK : D_GRAY);
+        cv_text(84, y, &FONT_XS, t, i < 4u ? D_ACC : D_ACC2);
+        bar(150, y + 4, 82, 5, val[p], PARAM[p].lo, PARAM[p].hi, i < 4u ? D_ACC : D_ACC2);
         y += 18;
     }
     if (ui.page == PG_GLOBAL || ui.page == PG_MIDI) {
@@ -1445,7 +1449,7 @@ static void page_list(void)              /* the page's parameters, both rows */
         int_text(cpu_peak, n);
         text_cat(t, n);
         text_cat(t, "%");
-        cv_text(8, 100, &FONT_XS, t, cpu_peak >= 80u ? D_RED : D_GRAY);
+        cv_text(8, 100, &FONT_XS, t, cpu_peak >= 80u ? D_ALERT : D_GRAY);
         cv_text(8, 136, &FONT_XS, "KEPT WHEN YOU LEAVE THESE PAGES", D_DIM);
     }
     else if (shift_row)
@@ -1478,11 +1482,11 @@ static void page_lfo(void)
     for (i = 0; i < 224; i++) {          /* one cycle, and where the LFO is in it */
         int32_t y = 60 - (int32_t)(lfo_shape_at(shape, (float)i / 224.0f) * 44.0f), a = i ? prev : y,
                 lo = a < y ? a : y, hi = a < y ? y : a;
-        cv_rect(8 + i, lo, 1, hi - lo + 1, D_YELLOW);
+        cv_rect(8 + i, lo, 1, hi - lo + 1, D_ACC);
         prev = y;
     }
     cv_rect(8, 60, 224, 1, D_CELL);
-    cv_rect(px - 2, 58 - (int32_t)(lfo_view * 44.0f), 5, 5, D_RED);
+    cv_rect(px - 2, 58 - (int32_t)(lfo_view * 44.0f), 5, 5, D_ALERT);
     text_cpy(t, val[PR_LSYNC] ? "SYNCED TO THE TEMPO" : "FREE RATE");
     cv_text(8, 112, &FONT_XS, t, D_GRAY);
     cv_text(8, 130, &FONT_XS, val[PR_LRETRIG] ? "RESTARTS AT EACH NEW NOTE" : "RUNS ON ITS OWN", D_GRAY);
@@ -1504,7 +1508,7 @@ static void page_matrix(void)
     char t[32], n[8];
     for (c = 0; c < 9; c++)
         cv_text(GRID_X + c * GRID_W + (GRID_W - text_w(&FONT_T, GRID_DST[c])) / 2, 0, &FONT_T, GRID_DST[c],
-                c == 8 ? D_ORANGE : D_GRAY);
+                c == 8 ? D_ACC2 : D_GRAY);
     for (r = 0; r < 8; r++) {
         cv_text(4, GRID_Y + r * GRID_H, &FONT_T, GRID_SRC[r], D_GRAY);
         for (c = 0; c < 9; c++)
@@ -1522,20 +1526,20 @@ static void page_matrix(void)
         w = 4 + (a < 0 ? -a : a) * (GRID_W - 8) / 63;
         h = 2 + (a < 0 ? -a : a) * (GRID_H - 4) / 63;
         if ((uint32_t)i == ui.mslot) {
-            cv_rect(x, y, GRID_W, 1, D_ORANGE);
-            cv_rect(x, y + GRID_H - 1, GRID_W, 1, D_ORANGE);
-            cv_rect(x, y, 1, GRID_H, D_ORANGE);
-            cv_rect(x + GRID_W - 1, y, 1, GRID_H, D_ORANGE);
+            cv_rect(x, y, GRID_W, 1, D_ACC2);
+            cv_rect(x, y + GRID_H - 1, GRID_W, 1, D_ACC2);
+            cv_rect(x, y, 1, GRID_H, D_ACC2);
+            cv_rect(x + GRID_W - 1, y, 1, GRID_H, D_ACC2);
         }
         if (a)
-            cv_rect(x + (GRID_W - w) / 2, y + (GRID_H - h) / 2, w, h, a > 0 ? D_YELLOW : D_RED);
+            cv_rect(x + (GRID_W - w) / 2, y + (GRID_H - h) / 2, w, h, a > 0 ? D_ACC : D_ALERT);
     }
     for (i = 0; i < NSLOT_MOD; i++) {    /* the slots: which is which, the one being set in orange */
         int s = val[PR_M1S + 3 * i];
         n[0] = (char)('1' + i);
         n[1] = 0;
-        cv_rect(8 + i * 20, 116, 16, 16, (uint32_t)i == ui.mslot ? D_ORANGE : s == MS_OFF ? D_CELL : D_DIM);
-        cv_text(13 + i * 20, 117, &FONT_XS, n, (uint32_t)i == ui.mslot ? C_BLACK : C_WHITE);
+        cv_rect(8 + i * 20, 116, 16, 16, (uint32_t)i == ui.mslot ? D_ACC2 : s == MS_OFF ? D_CELL : D_DIM);
+        cv_text(13 + i * 20, 117, &FONT_XS, n, (uint32_t)i == ui.mslot ? C_BLACK : D_INK);
     }
     {
         int s = val[PR_M1S + 3 * ui.mslot], d = val[PR_M1D + 3 * ui.mslot], a = val[PR_M1A + 3 * ui.mslot];
@@ -1549,9 +1553,9 @@ static void page_matrix(void)
             signed_text(a, n);
             text_cat(t, n);
         }
-        cv_text(94, 117, &FONT_XS, t, s == MS_OFF ? D_DIM : D_YELLOW);
+        cv_text(94, 117, &FONT_XS, t, s == MS_OFF ? D_DIM : D_ACC);
     }
-    cv_text(8, 138, &FONT_XS, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
+    cv_text(8, 138, &FONT_T, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
 }
 
 static void page_cyc(void)               /* the cycling envelope's shape, and where it is */
@@ -1561,7 +1565,7 @@ static void page_cyc(void)               /* the cycling envelope's shape, and wh
     int k;
     x = x0;
     for (k = 0; k < reps; k++) {
-        uint16_t c = k ? D_DIM : D_YELLOW;
+        uint16_t c = k ? D_DIM : D_ACC;
         for (i = 0; i < wr; i++)
             cv_rect(x + i, y0 - i * h / wr, 1, i * h / wr + 1, c);
         x += wr;
@@ -1573,11 +1577,11 @@ static void page_cyc(void)               /* the cycling envelope's shape, and wh
         x += wf;
     }
     cv_rect(x0, y0 + 1, 224, 1, D_DIM);
-    bar(8, 110, 160, 6, (int32_t)(cyc_view * 100.0f), 0, 100, D_ORANGE);
+    bar(8, 110, 160, 6, (int32_t)(cyc_view * 100.0f), 0, 100, D_ACC2);
     cv_text(8, 124, &FONT_XS,
             val[PR_CMODE] == CM_ENV    ? "ENV: ONCE AT EACH NOTE"
-            : val[PR_CMODE] == CM_LOOP ? "LOOP: FROM EACH NOTE, AGAIN AND AGAIN"
-                                       : "RUN: AGAIN AND AGAIN, NOTES ASIDE",
+            : val[PR_CMODE] == CM_LOOP ? "LOOP: FROM EACH NOTE, ON REPEAT"
+                                       : "RUN: ON REPEAT, NOTES ASIDE",
             D_GRAY);
     cv_text(8, 138, &FONT_XS, "A MATRIX SOURCE: CYC ENV", D_DIM);
 }
@@ -1588,21 +1592,21 @@ static void page_save(void)
     uint32_t i, ended = 0;
     cv_text(8, 4, &FONT_XS, "SAVE TO", D_GRAY);
     slot_text(ui.target, t);
-    cv_text(8, 18, &FONT_M, t, D_YELLOW);
+    cv_text(8, 18, &FONT_M, t, D_ACC);
     preset_get(&bank[ui.target], 0, n);
     cv_text(80, 30, &FONT_XS, ui.target == slot ? "THIS PRESET" : n, D_GRAY);
     for (i = 0; i < NAME_LEN; i++) {     /* the name, a cell a character */
-        int32_t x = 8 + (int32_t)i * 20;
+        int32_t x = 6 + (int32_t)i * 19;
         char c[2] = {' ', 0};
         if (!ed_name[i])
             ended = 1;
         if (!ended)
             c[0] = ed_name[i];
-        cv_rect(x, 70, 18, 26, i == ui.cursor ? D_ORANGE : D_CELL);
-        cv_text(x + 3, 72, &FONT_B, c, i == ui.cursor ? C_BLACK : C_WHITE);
+        cv_rect(x, 70, 18, 26, i == ui.cursor ? D_ACC2 : D_CELL);
+        cv_text(x + 3, 72, &FONT_B, c, i == ui.cursor ? C_BLACK : D_INK);
     }
-    cv_text(8, 110, &FONT_XS, "PRESET: SLOT   K1: MOVE   K2: LETTER", D_GRAY);
-    cv_text(8, 128, &FONT_XS, "SAVE: SAVE IT   HOME: CANCEL", D_YELLOW);
+    cv_text(8, 110, &FONT_T, "PRESET: SLOT   K1: MOVE   K2: LETTER", D_GRAY);
+    cv_text(8, 128, &FONT_XS, "SAVE: SAVE IT   HOME: CANCEL", D_ACC);
 }
 
 static uint32_t mid_sig(void)
@@ -1663,22 +1667,22 @@ static void lower(int msg)
     for (k = 0; k < 4u; k++) {
         int32_t x = (int32_t)k * 60;
         int p = knob_param(k);
-        uint16_t c = ui.shift ? D_ORANGE : D_YELLOW;
+        uint16_t c = ui.shift ? D_ACC2 : D_ACC;
         char t[16];
         if (ui.page == PG_SAVE) {
             static const char *const L[4] = {"CURSOR", "LETTER", "", ""};
             if (L[k][0]) {
-                cv_rect(x + 2, 2, 56, 2, D_YELLOW);
-                cv_text(x + 4, 6, &FONT_XS, L[k], D_GRAY);
+                cv_rect(x + 2, 2, 56, 2, D_ACC);
+                cv_text(x + 4, 6, &FONT_T, L[k], D_GRAY);
             }
             continue;
         }
         if (ui.page == PG_MATRIX && k == 0u && !ui.shift) {
             t[0] = (char)('1' + ui.mslot);
             t[1] = 0;
-            cv_rect(x + 2, 2, 56, 2, D_YELLOW);
-            cv_text(x + 4, 6, &FONT_XS, "SLOT", D_GRAY);
-            cv_text(x + 4, 19, &FONT_B, t, D_YELLOW);
+            cv_rect(x + 2, 2, 56, 2, D_ACC);
+            cv_text(x + 4, 6, &FONT_T, "SLOT", D_GRAY);
+            cv_text(x + 4, 19, &FONT_B, t, D_ACC);
             continue;
         }
         if (p < 0) {
@@ -1687,21 +1691,39 @@ static void lower(int msg)
         }
         param_text(p, t);
         cv_rect(x + 2, 2, 56, 2, c);
-        cv_text(x + 4, 6, &FONT_XS, PARAM[p].label, D_GRAY);
-        cv_text(x + 4, 19, text_w(&FONT_B, t) > 54 ? &FONT_XS : &FONT_B, t, c);
+        cv_text(x + 4, 6, &FONT_T, PARAM[p].label, D_GRAY);
+        cv_text(x + 4, 19, text_w(&FONT_B, t) > 54 ? &FONT_T : &FONT_B, t, c);
     }
     if (msg) {
-        int32_t x = cv_text(6, 38, &FONT_XS, ui.msg[0], D_YELLOW);
-        cv_text(x + 6, 38, &FONT_XS, ui.msg[1], C_WHITE);
+        int32_t x = cv_text(6, 38, &FONT_T, ui.msg[0], D_ACC);
+        cv_text(x + 6, 38, &FONT_T, ui.msg[1], D_INK);
     } else {
-        cv_text(6, 38, &FONT_XS, ui.shift ? "SEL: SECOND ROW" : "PRESET BROWSE  ALGO ENGINE", D_DIM);
-        cv_text(236 - text_w(&FONT_XS, "DEVIANT"), 38, &FONT_XS, "DEVIANT", D_GRAY);
+        cv_text(6, 38, &FONT_T, ui.shift ? "SEL: SECOND ROW" : "PRESET BROWSE  ALGO ENGINE", D_DIM);
+        cv_text(236 - text_w(&FONT_T, "DEVIANT"), 38, &FONT_T, "DEVIANT", D_GRAY);
     }
     cv_blit(0, LOW_Y);
 }
 
+static void section_colours(void)
+{
+    switch (ui.page) {
+    case PG_HOME:
+    case PG_OSC: acc1 = RGB(200, 240, 60), acc2 = RGB(128, 168, 38); break;                 /* sound: acid lime */
+    case PG_FILTER:
+    case PG_AMP:
+    case PG_MOD: acc1 = RGB(255, 166, 43), acc2 = RGB(192, 112, 24); break;                 /* shape: amber */
+    case PG_LFO:
+    case PG_MATRIX:
+    case PG_CYC: acc1 = RGB(52, 210, 240), acc2 = RGB(30, 136, 166); break;                 /* modulation: cyan */
+    case PG_REVERB:
+    case PG_DELAY: acc1 = RGB(185, 140, 255), acc2 = RGB(120, 88, 176); break;              /* effects: violet */
+    default: acc1 = RGB(237, 234, 224), acc2 = RGB(150, 148, 140); break;                   /* settings: ink */
+    }
+}
+
 static void draw(void)
 {
+    section_colours();
     uint32_t now = plat_ms(), s[3], bpm = tempo_now(), i;
     int msg = ui.msg_until && now < ui.msg_until;
     int16_t v[NPARAM];
