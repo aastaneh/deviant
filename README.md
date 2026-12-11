@@ -69,6 +69,18 @@ presets, patterns and settings.
 If an install is cut off, the FM-1 waits in update mode: plug it in again and run the same command. To go back,
 install another firmware, or M-VAVE's official firmware with their updater.
 
+### Your presets, patterns and settings when you switch firmware
+
+- **Updating Deviant** keeps them.
+- **Another fm1-base firmware** (tested with Bodhi) leaves them alone: they were all there when Deviant was
+  installed again. Deviant's settings take the place where such a firmware keeps its own settings, so that firmware
+  starts with its defaults when it comes back. The panel's calibration is shared, and kept.
+- **M-VAVE's official firmware** (V15) erases them. Deviant then starts with its factory presets.
+
+Deviant reads none of another firmware's saved data, so another firmware's leftovers cannot confuse it.
+
+How a release is tested on an FM-1, installing it and leaving it again: [tests/HARDWARE.md](tests/HARDWARE.md).
+
 ## Licence
 
 GPL-3.0-only ([LICENSE](LICENSE)). Parts keep their own licences: see [LICENSING.md](LICENSING.md).
