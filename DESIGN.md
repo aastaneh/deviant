@@ -194,6 +194,9 @@ twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled m
    poly, 4 voices for every engine (MODE: MONO, LEGATO, POLY). In fm1-emu, 4 voices held with the chorus, the delay
    and the reverb: VA 29 %, STRING 25 %, CHORDS 36 %, ADDITIVE 35 % (65 % before its partials were made by a
    recurrence), SWARM 50 %, MODAL 56 %. One ADDITIVE voice reads 29 % there; the FM-1 read 35 % at worst.
+   On the FM-1, 4 voices of MALLET (MODAL, the LPG, FLANGER) peaked at 83 % (fm1-emu: 63 %; the FM-1 reads about
+   1.3x fm1-emu). MODAL then ran its modes a block at a time, skipping those over 19.8 kHz and those rung out: fm1-emu
+   44 % at the strike, 31 % held (the FM-1: about 57 %).
 5. **Later.** Bluetooth MIDI (fm1-base's own stack), a companion page for
    presets on a computer, the 32 factory sounds refined.
 

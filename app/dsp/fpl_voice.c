@@ -146,7 +146,7 @@ static struct vstate *cur = &vo[0].es;
 #define trig (cur->trg)
 static int engine_now = -1;
 static unsigned last_v;                  /* the voice started last: the panel's note, envelope and scope follow it */
-static float buf[N], mix[N];
+static float buf[N], mix[N], mix_m[N];   /* (mix_m: MODAL's modes summed) */
 static float h_s = 0.5f, t_s = 0.5f, m_s = 0.5f;
 static float bend_st, vib_ph;
 static float level_s = 1.0f;
@@ -393,23 +393,44 @@ static AC void e_modal(float f0)
     float bright = t_s * (1.0f - h_s * 0.3f) * (1.0f - m_s * 0.3f);
     float q_loss = bright * (2.0f - bright) * 0.85f + 0.15f;
     float harmonic = f0, stretch = 1.0f;
+    unsigned audible = 0;                    /* bit k: mode k is under 19.8 kHz */
     for (unsigned k = 0; k < MODES; ++k) {
         float fm = clampf(harmonic * stretch, 0.0f, 0.497f);
         svf_set(&st.f[k], fm, 1.0f + fm * q * 50.0f);
         st.aux[k] = fsin(0.31f * (float)k + 0.25f) * 0.25f * (1.0f - fm * 2.0f);
+        if (fm < 0.45f) audible |= 1U << k;
         stretch += stiffness;
         stiffness *= stiffness < 0.0f ? 0.93f : 0.98f;
         harmonic += f0;
         q *= q_loss;
     }
     if (trig) { st.burst = 64; st.excite = 1.0f; }
+    unsigned struck = st.burst != 0;
     for (unsigned i = 0; i < N; ++i) {
         float x = (i & 1U) ? 1e-9f : -1e-9f; /* keeps the mode filters out of denormals */
         if (st.burst) { --st.burst; x = st.excite + noise() * bright * 0.5f; st.excite *= 0.5f; }
-        float out = 0.0f;
-        for (unsigned k = 0; k < MODES; ++k) out += svf_run(&st.f[k], x, 0, 0) * st.aux[k];
-        buf[i] = soft(out * 2.0f) * 0.7f;
+        buf[i] = x;
+        mix_m[i] = 0.0f;
     }
+    /* Deviant: a mode at a time across the block (its filter in registers, not a call a sample), the same sums in
+     * the same order. Skipped: a mode over 19.8 kHz (its weight under -20 dB there), and one rung out below -140 dB
+     * that this block does not strike. */
+    for (unsigned k = 0; k < MODES; ++k) {
+        struct svf *f = &st.f[k];
+        float s1 = f->s1, s2 = f->s2;
+        if (!(audible >> k & 1U) || (!struck && fabsf_(s1) + fabsf_(s2) < 1e-7f)) continue;
+        float g = f->g, rg = f->r + f->g, h = f->h, a = st.aux[k];
+        for (unsigned i = 0; i < N; ++i) {
+            float hh = (buf[i] - rg * s1 - s2) * h;
+            float bp = g * hh + s1;
+            s1 = g * hh + bp;
+            float l = g * bp + s2;
+            s2 = g * bp + l;
+            mix_m[i] += bp * a;
+        }
+        f->s1 = s1; f->s2 = s2;
+    }
+    for (unsigned i = 0; i < N; ++i) buf[i] = soft(mix_m[i] * 2.0f) * 0.7f;
 }
 static AC void e_pd(float f0)
 {
