@@ -14,18 +14,20 @@ bit-exact copy.
 
 | Control | What it does |
 |---|---|
-| **Keys** | Play. The last key pressed sounds (mono). Let it go and the note under it comes back, with no new attack. Velocity sets the level and can open the filter. Pressure goes where GLOBAL sends it |
+| **Keys** | Play. The last key pressed sounds (mono). Let it go and the note under it comes back, with no new attack. Velocity sets the level and can open the filter. Pressure goes where GLOBAL sends it. While a pattern plays, the keys transpose it (below) |
 | **OCT− / OCT+** | The keys' octave, −3 to +3 |
 | **PRESETS** | Browse the presets: the next one loads at once. Unsaved edits are dropped: a `*` beside the name says there are some |
 | **ALGORITHM** | The engine (16) |
-| **SELECT** | Tempo, 30–300 BPM: it times the synced delay and MIDI clock out. While a sender's MIDI clock arrives, its tempo is used |
+| **SELECT** | Tempo, 30–300 BPM: the sequencer, the arp, the synced LFO and delay, and MIDI clock out. While a sender's MIDI clock arrives, Deviant follows it. While step recording: the step |
 | **MASTER** | Volume |
-| **SEL** (held) | K1–K4's second row on the page (shown in orange) |
+| **SEL** (held) | K1–K4's second row on the page (shown in the page's darker colour). While step recording, a tap writes a rest |
 | **SAVE** | A tap saves over the preset loaded; SAVE lights while there are unsaved edits. Held: the SAVE page (below) |
-| **PLAY** | Runs the clock: MIDI Start and clock out (when MIDI OUT is on); press again to stop |
-| **ARP, SEQ, REC** | Not yet: the arpeggiator and the sequencer come in v0.4 |
+| **PLAY** | Plays the pattern from its first step (or, with the arp on, runs the arp in time), with MIDI Start and clock out when MIDI OUT is on; press again to stop. PLAY blinks with the beat |
+| **ARP** | A tap turns the arpeggiator on or off (ARP lights while it is on). Held: the ARP page |
+| **SEQ** | The SEQUENCER page, then GENERATE |
+| **REC** | Record from the keys into the pattern (REC lights): step by step when stopped, live while it plays |
 
-The header shows the preset's number and name, the page, and the tempo (red while the clock runs, EXT while a
+The header shows the preset's number and name, the page, and the tempo (pink while it plays, EXT while a
 sender's clock sets it). Turning a knob shows its new value in the footer. The keys light while held.
 
 ## The pages
@@ -40,6 +42,8 @@ Each button opens its section's first page; press it again for the second.
 | **FX** | REVERB, then DELAY |
 | **GLO** | GLOBAL, then MIDI |
 | **LFO** | LFO, then MATRIX |
+| **ARP** (held) | ARP |
+| **SEQ** | SEQUENCER, then GENERATE |
 
 ### HOME
 
@@ -156,6 +160,60 @@ the matrix moves the sound from there.
 
 The mod wheel gives a little vibrato by itself, unless a slot takes WHEEL as its source.
 
+### ARP
+
+The arpeggiator plays the notes held, from the keys or over MIDI, one at a time. Turn it on with a tap on ARP; hold
+ARP for this page. The page shows the order it plays them in, the note playing lit.
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Mode: UP, DOWN, UP/DN, RANDOM, ORDER (as played) | Octaves: 1–4 | Rate: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 | Gate: 5–100 % of a step |
+| SEL + | HOLD: on, the notes stay when you let go, until the next chord | Swing: 50–75 % | | |
+
+Stopped, the arp starts with the first note. While PLAY runs (or a sender's clock), it keeps to the beat.
+
+### SEQUENCER
+
+![The SEQUENCER page](img/screen-seq.png)
+
+A pattern of up to 64 steps, 16 to a row; each note is a bar as high as its pitch, a tied note reaching into the next
+step, an accented one brighter. PLAY plays it from the top, the step playing lit. There are 16 patterns; the first
+start fills them with generated ones, so PLAY makes music at once.
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Length: 1–64 steps | Rate: 1/4 … 1/32 (as the arp's) | Swing: 50–75 % | Gate: 5–100 % of a step |
+| SEL + | Pattern: 1–16 | Transpose: ±24 semitones | | |
+
+**Transposing.** While a pattern plays, a key transposes it rather than playing: C4 (the eighth key, octave 0) is no
+change, each key up or down a semitone from it. It stays transposed when you let go.
+
+**Recording.** Press REC (the SEQUENCER page opens):
+
+- **Stopped:** step recording, from step 1. Each key writes its note (and velocity) at the outlined step and moves on.
+  Hold a key while you press the next and the first ties into it (legato, with the preset's glide). A tap on SEL
+  writes a rest. Turn SELECT to move to a step.
+- **Playing:** live recording. A key writes its note at the nearest step as the pattern goes round; holding it fills
+  the steps it is held over, tied. The note is heard as you play it.
+
+Press REC again to stop recording. Patterns are kept by themselves a couple of seconds after a change, once nothing
+plays.
+
+### GENERATE
+
+![The GENERATE page](img/screen-gen.png)
+
+Writes the pattern for you, in a key. Turning any knob here rewrites the pattern playing (its length, rate, swing and
+gate stay). Each step's dice are rolled once from the SEED, so turning the others changes the melody gradually rather
+than starting again, and turning SEED back brings an earlier pattern back.
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Root: C–B | Scale: MINOR, PHRYGIAN, DORIAN, MAJOR, PENTA MIN, PENTA MAJ, WHOLE, CHROMATIC | Density: how many steps play (0: none, an empty pattern) | Seed: 1–999 |
+| SEL + | Spread: how far the notes leap | Slide: how many tie into the next | Accent: how many play louder | Octave: 1–5 |
+
+GENERATE comes from FM-PLAITS's generative sequencer. Generate, then record over the steps you want to change.
+
 ### GLOBAL and MIDI
 
 The FM-1's settings, not the preset's. They are kept when you leave these pages.
@@ -198,7 +256,11 @@ Over USB, on the GLOBAL channel (OMNI: any).
 - program change (presets 1–128);
 - clock, Start, Stop and Continue.
 
-**Out:** the keys' notes, velocity and pressure (as poly pressure), and clock with Start / Stop while PLAY runs it.
+**Out:** the keys' notes, velocity and pressure (as poly pressure); the arp's and the sequencer's notes, in place
+of the keys'; and clock with Start / Stop while PLAY runs it.
+
+**Clock in.** With CLOCK AUTO, a sender's Start plays the pattern from the top at its next clock, and Deviant follows
+it clock by clock; Stop stops it, Continue goes on from where it was.
 
 **CCs in.** Each sets the preset's value, so a DAW can play the sound and record its changes:
 
@@ -217,8 +279,9 @@ Over USB, on the GLOBAL channel (OMNI: any).
 
 ## Saved data and other firmwares
 
-Deviant keeps its settings in Felucca's settings sectors (0xFC000), and the presets in three banks (48, 48 and 32) at
-0xD8000, 0xDA000 and 0xD6000 (two 4 KiB sectors each, written whole and safely). It ignores what another firmware left there and
+Deviant keeps its settings in Felucca's settings sectors (0xFC000), the presets in three banks (48, 48 and 32) at
+0xD8000, 0xDA000 and 0xD6000, and the patterns, with the ARP and GENERATE settings, at 0xD4000 (two 4 KiB sectors
+each, written whole and safely). It ignores what another firmware left there and
 starts from its factory presets. Saving overwrites those sectors: back up anything you want to keep before
 installing Deviant.
 

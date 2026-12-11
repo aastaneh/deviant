@@ -1,0 +1,195 @@
+# v0.4: the patterns (./build.sh --host, then app/build/host/deviant_host app/tests/patterns.txt app/build/host)
+wait 2000
+# a first start: 16 patterns generated, the first on the SEQUENCER page's knobs
+expect arp 0
+expect rec 0
+expect spat 1
+expect slen 16
+expect pat_notes >3
+# PLAY runs the sequencer from the top: 1/16 at 120 BPM is 8 steps a second
+tap PLAY
+expect running 1
+wait 1000
+expect seq_fired >6
+expect seq_fired <11
+expect seq_step >0
+# a key while it plays transposes it (key 12 is F4: +5 from C4), and plays nothing itself
+key 12 down 100
+wait 30
+expect strans 5
+expect held 0
+key 12 up
+wait 30
+# PLAY again stops it, the note ended
+tap PLAY
+wait 60
+expect running 0
+expect seq_step 0
+expect gated 0
+# SEQUENCER page, SEL held: the transposition back
+tap SEQ
+expect page 13
+press SEL
+turn K2 -5
+release SEL
+expect strans 0
+# GENERATE: DENSITY all, none, half
+tap SEQ
+expect page 14
+turn K3 50 5
+wait 30
+expect gdens 100
+expect pat_notes 16
+turn K3 -100 5
+wait 30
+expect gdens 0
+expect pat_notes 0
+turn K3 50 5
+wait 30
+expect gdens 50
+expect pat_notes 8
+# SEED on, and back: the pattern comes back
+expect step1 >-2
+turn K4 1
+wait 30
+expect gseed 2
+turn K4 -1
+wait 30
+expect gseed 1
+expect pat_notes 8
+# REC, stopped: step recording from step 1
+tap REC
+expect rec 1
+expect page 13
+expect rec_step 1
+key 7 down 100
+wait 30
+key 7 up
+wait 30
+expect step1 60
+expect tie1 0
+expect rec_step 2
+# a key held while the next goes down: tied
+key 9 down 100
+wait 30
+key 11 down 100
+wait 30
+key 9 up
+key 11 up
+wait 30
+expect step2 62
+expect tie2 1
+expect step3 64
+expect tie3 0
+# a SEL tap: a rest
+tap SEL
+wait 30
+expect step4 -1
+expect rec_step 5
+# SELECT moves the cursor
+turn SELECT -4
+wait 30
+expect rec_step 1
+tap REC
+expect rec 0
+# REC, playing: an empty pattern, written as it goes, a long note tied over its steps
+tap SEQ
+turn K3 -100 5
+wait 30
+expect pat_notes 0
+tap PLAY
+tap REC
+wait 200
+key 7 down 100
+wait 30
+expect pat_notes 1
+wait 420
+key 7 up
+wait 30
+expect pat_notes >3
+expect pat_notes <6
+tap REC
+tap PLAY
+wait 60
+# ARP: a tap on; two keys, played in turn
+tap ARP
+expect arp 1
+key 7 down 100
+key 11 down 100
+wait 600
+expect arp_fired >3
+key 7 up
+key 11 up
+wait 60
+expect held 0
+expect gated 0
+# held: its page; HOLD on: the notes stay when let go, a new one in their place
+press ARP
+wait 600
+release ARP
+expect page 12
+expect arp 1
+press SEL
+turn K1 1
+release SEL
+expect arphold 1
+key 7 down 100
+wait 30
+key 7 up
+wait 300
+expect held 1
+key 9 down 100
+wait 30
+key 9 up
+wait 30
+expect held 1
+# off: the held notes go
+tap ARP
+wait 30
+expect arp 0
+expect held 0
+expect gated 0
+# a sender's clock: Start, then clock by clock; 1/16 is 6 clocks: 13 clocks play steps 1..3
+tap SEQ
+tap SEQ
+expect page 14
+turn K3 100 5
+wait 30
+expect pat_notes 16
+midi USB FA
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+midi USB F8
+wait 19
+wait 5
+expect ext 1
+expect running 1
+expect seq_step 3
+midi USB FC
+wait 30
+expect running 0
+# the patterns kept: once nothing plays, a moment later
+wait 3000
+expect play_dirty 0

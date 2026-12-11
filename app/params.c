@@ -21,15 +21,23 @@ enum {
     NPR,
     /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
     GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
+    GL_END,
+    /* v0.4, the patterns (patterns.c: kept with the patterns, not in presets or the settings): the arpeggiator, the
+     * sequencer (LEN .. GATE are the pattern's own), GENERATE */
+    PL_FIRST = GL_END,
+    PL_AMODE = PL_FIRST, PL_AOCT, PL_ARATE, PL_AGATE, PL_AHOLD, PL_ASWING,
+    PL_SLEN, PL_SRATE, PL_SSWING, PL_SGATE, PL_SPAT, PL_STRANS,
+    PL_GROOT, PL_GSCALE, PL_GDENS, PL_GSEED, PL_GSPREAD, PL_GSLIDE, PL_GACC, PL_GOCT,
     NPARAM
 };
-#define NGL (NPARAM - NPR)
+#define NGL (GL_END - NPR)
 #define PRESET_BYTES 64u                 /* room in the record: NPR may grow to this */
 _Static_assert(NPR <= PRESET_BYTES, "a preset record holds PRESET_BYTES parameters");
 
 /* how a value reads on the screen (param_text) */
 enum { F_NUM, F_SIGNED, F_ENGINE, F_SEMI, F_CENT, F_TIME, F_GLIDE, F_VMODE, F_FTYPE, F_HZ, F_PCT, F_AMODE, F_RDECAY,
-       F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST, F_CMODE };
+       F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST, F_CMODE,
+       F_ARPMODE, F_SDIV, F_PCT100, F_ROOT, F_SCALE };
 
 /* the mod matrix: 4 slots of source, destination and amount */
 #define NSLOT_MOD 4
@@ -120,7 +128,42 @@ static const param_t PARAM[NPARAM] = {
     [GL_CLOCK] = {"CLOCK", "clock", 0, 1, 0, F_CLOCK, 0},
     [GL_PC] = {"PROG CHG", "pc", 0, 1, 1, F_ONOFF, 0},
     [GL_LOCAL] = {"LOCAL", "local", 0, 1, 1, F_ONOFF, 0},
+    [PL_AMODE] = {"MODE", "arpmode", 0, 4, 0, F_ARPMODE, 0},
+    [PL_AOCT] = {"OCTAVES", "arpoct", 1, 4, 1, F_NUM, 0},
+    [PL_ARATE] = {"RATE", "arprate", 0, 5, 3, F_SDIV, 0},
+    [PL_AGATE] = {"GATE", "arpgate", 5, 100, 50, F_PCT100, 0},
+    [PL_AHOLD] = {"HOLD", "arphold", 0, 1, 0, F_ONOFF, 0},
+    [PL_ASWING] = {"SWING", "arpswing", 50, 75, 50, F_PCT100, 0},
+    [PL_SLEN] = {"LENGTH", "slen", 1, 64, 16, F_NUM, 0},
+    [PL_SRATE] = {"RATE", "srate", 0, 5, 3, F_SDIV, 0},
+    [PL_SSWING] = {"SWING", "sswing", 50, 75, 50, F_PCT100, 0},
+    [PL_SGATE] = {"GATE", "sgate", 5, 100, 60, F_PCT100, 0},
+    [PL_SPAT] = {"PATTERN", "spat", 1, 16, 1, F_NUM, 0},
+    [PL_STRANS] = {"TRANSPOS", "strans", -24, 24, 0, F_SEMI, 0},
+    [PL_GROOT] = {"ROOT", "groot", 0, 11, 9, F_ROOT, 0},
+    [PL_GSCALE] = {"SCALE", "gscale", 0, 7, 0, F_SCALE, 0},
+    [PL_GDENS] = {"DENSITY", "gdens", 0, 100, 60, F_PCT100, 0},
+    [PL_GSEED] = {"SEED", "gseed", 1, 999, 1, F_NUM, 0},
+    [PL_GSPREAD] = {"SPREAD", "gspread", 0, 100, 40, F_PCT100, 0},
+    [PL_GSLIDE] = {"SLIDE", "gslide", 0, 100, 20, F_PCT100, 0},
+    [PL_GACC] = {"ACCENT", "gacc", 0, 100, 30, F_PCT100, 0},
+    [PL_GOCT] = {"OCTAVE", "goct", 1, 5, 3, F_NUM, 0},
 };
+
+/* the patterns' (v0.4) */
+enum { AM_UP, AM_DOWN, AM_UPDN, AM_RANDOM, AM_ORDER };
+static const char *const ARPMODE_NAME[5] = {"UP", "DOWN", "UP/DN", "RANDOM", "ORDER"};
+#define NSDIV 6                          /* a step's length: 24ths of a quarter (MIDI clocks) */
+static const char *const SDIV_NAME[NSDIV] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+static const uint8_t SDIV_TICKS[NSDIV] = {24, 12, 8, 6, 4, 3};
+static const char *const ROOT_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+#define NGSCALE 8                        /* GENERATE's scales (FM-PLAITS's): a count, then the degrees */
+static const char *const GSCALE_NAME[NGSCALE] = {"MINOR", "PHRYGIAN", "DORIAN", "MAJOR", "PENTA MIN", "PENTA MAJ",
+                                                  "WHOLE", "CHROMATIC"};
+static const uint8_t GSCALE[NGSCALE][13] = {
+    {7, 0, 2, 3, 5, 7, 8, 10}, {7, 0, 1, 3, 5, 7, 8, 10}, {7, 0, 2, 3, 5, 7, 9, 10},
+    {7, 0, 2, 4, 5, 7, 9, 11}, {5, 0, 3, 5, 7, 10},       {5, 0, 2, 4, 7, 9},
+    {6, 0, 2, 4, 6, 8, 10},    {12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
 
 static const char *const VMODE_NAME[2] = {"MONO", "LEGATO"};
 static const char *const FTYPE_NAME[3] = {"LP", "BP", "HP"};
@@ -148,7 +191,7 @@ static const float DIV_Q[NDIV] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375
 
 /* ------------------------------------------------------------------ pages --- */
 enum { PG_HOME, PG_OSC, PG_FILTER, PG_AMP, PG_MOD, PG_REVERB, PG_DELAY, PG_GLOBAL, PG_MIDI, PG_LFO, PG_MATRIX, PG_CYC,
-       PG_SAVE, NPAGES };
+       PG_ARP, PG_SEQ, PG_GEN, PG_SAVE, NPAGES };
 typedef struct {
     const char *name;
     int8_t k[4], s[4];                   /* the parameters on K1..K4, and with SEL held (-1: none) */
@@ -167,6 +210,9 @@ static const page_t PAGE[NPAGES] = {
     /* MATRIX: K1 picks the slot (app.c), K2..K4 its source, destination and amount: slot 1's here, + 3 a slot */
     [PG_MATRIX] = {"MATRIX", {-1, PR_M1S, PR_M1D, PR_M1A}, {-1, -1, -1, -1}},
     [PG_CYC] = {"CYC ENV", {PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD}, {-1, -1, -1, -1}},
+    [PG_ARP] = {"ARP", {PL_AMODE, PL_AOCT, PL_ARATE, PL_AGATE}, {PL_AHOLD, PL_ASWING, -1, -1}},
+    [PG_SEQ] = {"SEQUENCER", {PL_SLEN, PL_SRATE, PL_SSWING, PL_SGATE}, {PL_SPAT, PL_STRANS, -1, -1}},
+    [PG_GEN] = {"GENERATE", {PL_GROOT, PL_GSCALE, PL_GDENS, PL_GSEED}, {PL_GSPREAD, PL_GSLIDE, PL_GACC, PL_GOCT}},
     [PG_SAVE] = {"SAVE", {-1, -1, -1, -1}, {-1, -1, -1, -1}},
 };
 

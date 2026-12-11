@@ -63,3 +63,27 @@ release SAVE
 wait 300
 shot screen-save.png
 tap HOME
+# v0.4: ARP (on, held: its page; three keys over two octaves), SEQUENCER playing, GENERATE
+tap ARP
+press ARP
+wait 600
+release ARP
+turn K2 1
+key 7 down 100
+key 11 down 100
+key 14 down 100
+wait 700
+shot screen-arp.png
+key 7 up
+key 11 up
+key 14 up
+tap ARP
+tap SEQ
+tap PLAY
+wait 700
+shot screen-seq.png
+tap SEQ
+wait 300
+shot screen-gen.png
+tap PLAY
+tap HOME

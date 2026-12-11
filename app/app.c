@@ -227,14 +227,15 @@ static int settings_save(void)           /* when they changed: 0 = saved or the 
 }
 
 /* --------------------------------------------------------- the clock --- */
-/* No sequencer yet (v0.4): the clock times the synced delay, and PLAY runs it for MIDI clock out. A sender's clock
- * (MIDI clock in, CLOCK AUTO) sets the tempo while it arrives; Start / Stop / Continue drive the transport. */
+/* The transport (patterns.c): PLAY or a sender's Start runs it, and it plays the sequencer or times the arp; the
+ * internal clock sends MIDI clock while it runs. A sender's clock (MIDI clock in, CLOCK AUTO) is followed clock by
+ * clock while it arrives, and sets the tempo the synced LFO and delay take. */
 static volatile uint32_t frames;         /* the audio's frames since boot */
-static float pulse_acc;                  /* frames since the last MIDI clock pulse out (24 a quarter) */
 static uint32_t ext_last, ext_period;    /* frames at the last pulse in; between pulses, smoothed */
 static volatile uint8_t ext_on;          /* a sender's clock is arriving */
 static volatile uint8_t running;
-static uint8_t was_running;
+static volatile int32_t ext_ticks;       /* MIDI clocks in (Start: -1, the first clock is 0) */
+static volatile uint8_t start_req;       /* PLAY or Start: from the top */
 
 #define MIDI_TO (TO_USB | TO_BLE)
 static void midi_rt_out(uint32_t status) { plat_midi_send(0x0Fu | status << 8, MIDI_TO); }
@@ -245,31 +246,6 @@ static uint32_t tempo_now(void)          /* the sender's while its clock runs */
     if (ext_on)
         return p ? (SR * 60u + p * 12u) / (p * 24u) : tempo;
     return tempo;
-}
-
-static void clock_block(uint32_t n)
-{
-    float pulse = (float)SR * 60.0f / ((float)tempo * 24.0f);
-    if (ext_on && frames - ext_last > SR / 2u) {   /* the sender stopped: the internal clock again */
-        ext_on = 0;
-        ext_period = 0;
-    }
-    if (val[GL_MIDIOUT] && !ext_on) {
-        if (running) {
-            pulse_acc += (float)n;
-            while (pulse_acc >= pulse) {
-                pulse_acc -= pulse;
-                midi_rt_out(0xF8u);
-            }
-        } else {
-            pulse_acc = pulse;           /* the first pulse with Start */
-        }
-    }
-    if (running != was_running) {
-        if (val[GL_MIDIOUT] && !ext_on)
-            midi_rt_out(running ? 0xFAu : 0xFCu);
-        was_running = running;
-    }
 }
 
 /* ------------------------------------------------------ notes (audio) --- */
@@ -286,6 +262,8 @@ static uint32_t rand_state = 0x9E3779B9u;
 static uint8_t lfo_restart;              /* a new attack: RETRIG KEY starts the LFO again */
 static uint8_t cyc_restart;              /* and the cycling envelope, in ENV and LOOP */
 static volatile uint8_t pc_pending;      /* a program change in, + 1, for the main loop */
+static volatile uint8_t gated;           /* the voice's gate is open */
+static volatile uint8_t arp_on;          /* the arpeggiator plays the notes held (patterns.c) */
 
 /* the main loop's notes (the keys) for the audio side: a single-producer queue */
 #define EVQ 32u
@@ -311,13 +289,10 @@ static float vel_curve(uint32_t v)       /* 1..127 to 0..1, by GLOBAL VEL CURVE 
     return x;
 }
 
-static void sound_top(int retrigger)
+static void voice_on(uint32_t note, uint32_t vel, int retrigger)   /* the keys', the arp's, the sequencer's */
 {
-    if (!nheld) {
-        fpl_gate_off();
-        return;
-    }
-    note_vel = vel_curve(held[nheld - 1u].vel);
+    note_vel = vel_curve(vel);
+    last_vel = (uint8_t)vel;
     if (retrigger) {
         rand_state ^= rand_state << 13;
         rand_state ^= rand_state >> 17;
@@ -326,7 +301,25 @@ static void sound_top(int retrigger)
         lfo_restart = 1;
         cyc_restart = 1;
     }
-    fpl_gate_on((float)held[nheld - 1u].note, note_vel, retrigger);
+    fpl_gate_on((float)note, note_vel, retrigger);
+    gated = 1;
+}
+
+static void voice_off(void)
+{
+    fpl_gate_off();
+    gated = 0;
+}
+
+static void sound_top(int retrigger)     /* the notes held, played (the arp, on, plays them its own way) */
+{
+    if (arp_on)
+        return;
+    if (!nheld) {
+        voice_off();
+        return;
+    }
+    voice_on(held[nheld - 1u].note, held[nheld - 1u].vel, retrigger);
 }
 
 static void held_drop(uint32_t i)
@@ -339,6 +332,12 @@ static void held_drop(uint32_t i)
 static void note_on(uint32_t note, uint32_t vel)
 {
     uint32_t i, was = nheld;
+    if (arp_on && val[PL_AHOLD]) {       /* HOLD: a new chord, once the last is let go, takes its place */
+        for (i = 0; i < nheld && held[i].let_go; i++)
+            ;
+        if (i == nheld)
+            nheld = 0;
+    }
     for (i = 0; i < nheld; i++)
         if (held[i].note == note) {
             held_drop(i);
@@ -360,7 +359,7 @@ static void note_off(uint32_t note)
     uint32_t i;
     for (i = 0; i < nheld; i++)
         if (held[i].note == note) {
-            if (sustain) {
+            if (sustain || (arp_on && val[PL_AHOLD])) {
                 held[i].let_go = 1;
                 return;
             }
@@ -385,7 +384,7 @@ static void sustain_set(int on)
         if (held[i].let_go)
             held_drop(i);
     if (!nheld)
-        fpl_gate_off();
+        voice_off();
     else if (held[nheld - 1u].note != top)
         sound_top(0);
 }
@@ -395,7 +394,7 @@ static void all_off(void)
     nheld = 0;
     sustain = 0;
     midi_press = 0.0f;
-    fpl_gate_off();
+    voice_off();
 }
 
 static void midi_cc(uint32_t cc, uint32_t v)
@@ -430,9 +429,16 @@ static void midi_in(void)                /* audio interrupt: everything MIDI in 
                 ext_period = ext_period ? (ext_period * 7u + d) / 8u : d;
             ext_last = frames;
             ext_on = 1;
+            ext_ticks++;
             continue;
         }
-        if (st == 0xFAu || st == 0xFBu) {
+        if (st == 0xFAu) {               /* Start: from the top, at the next clock */
+            ext_ticks = -1;
+            start_req = 1;
+            running = 1;
+            continue;
+        }
+        if (st == 0xFBu) {               /* Continue */
             running = 1;
             continue;
         }
@@ -490,6 +496,8 @@ static void keys_in(void)                /* the main loop's queue */
             all_off();
     }
 }
+
+#include "patterns.c"                    /* the transport, the arp, the sequencer, GENERATE */
 
 /* The live values into the voice's and the effects' parameters, once a block. A parameter the matrix modulates
  * (ASSIGN) is read through pv: its value plus the matrix's offset, in its own range. */
@@ -750,7 +758,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     keys_in();
     for (at = 0; at < n; at += FPL_BLOCK) {
         uint32_t m = n - at < FPL_BLOCK ? n - at : FPL_BLOCK;
-        clock_block(m);
+        transport_block(m);
         voice_params(m);
         memset(block, 0, sizeof block);
         fpl_render_add(block);
@@ -784,6 +792,7 @@ void app_init(void)
     fpl_voice_init();
     banks_load();
     settings_load();
+    play_load();
     touch_on(1);                         /* velocity and pressure: the keys' readings on */
 }
 
@@ -821,6 +830,15 @@ static struct {
     uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..3) */
     uint32_t boot_until;                 /* the boot screen stays until then, or a button, a key or a knob */
     uint32_t boot_frame;                 /* its last animation frame (splash_frame) */
+    uint8_t rec;                         /* REC: the keys write into the pattern */
+    uint8_t rec_step;                    /* stopped: the step the next key writes */
+    int8_t rec_prev;                     /* the step written last (-1: none) */
+    int8_t rec_from[NKEYS];              /* playing: the step a held key was written at */
+    uint32_t key_tr;                     /* the keys held that transposed the pattern (no note to end) */
+    uint32_t sel_ms;                     /* SEL went down; nothing turned since (a tap: a rest) */
+    uint8_t sel_clean;
+    uint32_t arp_ms;                     /* ARP went down (held: its page) */
+    uint8_t arp_held;
     uint8_t boot_frame0;                 /* splash_frame's first frame still to draw */
 } ui;
 
@@ -971,6 +989,14 @@ static void param_text(int p, char *b)
             int_text(v, b);
         break;
     case F_PRESS: text_cpy(b, PRESS_NAME[v % 5]); break;
+    case F_ARPMODE: text_cpy(b, ARPMODE_NAME[v % 5]); break;
+    case F_SDIV: text_cpy(b, SDIV_NAME[v % NSDIV]); break;
+    case F_PCT100:
+        int_text(v, b);
+        text_cat(b, "%");
+        break;
+    case F_ROOT: text_cpy(b, ROOT_NAME[v % 12]); break;
+    case F_SCALE: text_cpy(b, GSCALE_NAME[v % NGSCALE]); break;
     case F_CURVE: text_cpy(b, CURVE_NAME[v % 3]); break;
     case F_HZ_A4:
         int_text(v, b);
@@ -1089,6 +1115,8 @@ static void param_turn(int p, int32_t e)
         return;
     val[p] = (int16_t)v;
     say_param(p);
+    if (p >= PL_GROOT && p <= PL_GOCT)   /* GENERATE: the pattern, new */
+        gen_current();
 }
 
 static void page_show(uint32_t pg)
@@ -1164,6 +1192,89 @@ static void name_char(int32_t e)         /* the SAVE page: the character at the 
         ed_name[len - 1u] = 0;           /* trailing spaces off */
 }
 
+/* REC: a key into the pattern. Stopped, at the cursor, which moves on (a key still held: the step before ties to
+ * it); playing, at the step nearest */
+static uint32_t rec_nearest(uint32_t len)
+{
+    uint32_t c = sq_cur;
+    float span = sq_next_view - sq_start_view, into = tick_view - sq_start_view;
+    if (c == 0xFFu)
+        return 0;
+    if (span > 0.0f && into > span * 0.5f)
+        c++;
+    return c % len;
+}
+
+static void rec_key(uint32_t k, uint32_t note, uint32_t vel)
+{
+    pattern_t *pt = CUR_PAT;
+    uint32_t len = pt->len, s;
+    char t[16], n[8];
+    if (running) {
+        s = rec_nearest(len);
+    } else {
+        s = ui.rec_step % len;
+        if ((ui.keys & ~(1u << k)) && ui.rec_prev >= 0)
+            pt->vel[ui.rec_prev] |= ST_TIE;
+        ui.rec_step = (uint8_t)((s + 1u) % len);
+    }
+    pt->note[s] = (uint8_t)note;
+    pt->vel[s] = (uint8_t)(vel ? vel : 1u);
+    ui.rec_from[k] = (int8_t)s;
+    ui.rec_prev = (int8_t)s;
+    play_touch();
+    if (!running) {
+        text_cpy(t, "STEP ");
+        int_text((int32_t)s + 1, n);
+        text_cat(t, n);
+        note_text((int)note, n);
+        text_cat(t, " ");
+        text_cat(t, n);
+        app_say("REC", t);
+    }
+}
+
+static void rec_key_up(uint32_t k)       /* playing: a note held over steps fills them, tied */
+{
+    pattern_t *pt = CUR_PAT;
+    uint32_t len = pt->len, s, e, n, j;
+    if (!running || ui.rec_from[k] < 0)
+        return;
+    s = (uint32_t)ui.rec_from[k] % len;
+    e = rec_nearest(len);
+    n = (e + len - s) % len;
+    for (j = 1; j < n; j++) {
+        uint32_t i = (s + j) % len;
+        pt->note[i] = pt->note[s];
+        pt->vel[i] = pt->vel[s] & 0x7Fu;
+        pt->vel[(s + j - 1u) % len] |= ST_TIE;
+    }
+    ui.rec_from[k] = -1;
+    play_touch();
+}
+
+static void rec_rest(void)               /* stopped: a SEL tap, a rest at the cursor */
+{
+    pattern_t *pt = CUR_PAT;
+    uint32_t s = ui.rec_step % pt->len;
+    char t[12];
+    pt->vel[s] = 0;
+    ui.rec_prev = -1;
+    ui.rec_step = (uint8_t)((s + 1u) % pt->len);
+    play_touch();
+    text_cpy(t, "STEP ");
+    int_text((int32_t)s + 1, t + 5);
+    app_say("REST", t);
+}
+
+static void arp_set(int on)
+{
+    arp_on = (uint8_t)on;
+    if (on && ui.rec)
+        ui.rec = 0;
+    app_say("ARP", on ? "ON" : "OFF");
+}
+
 static void input(void)
 {
     uint32_t btn = plat_buttons(), pressed = btn & ~ui.btn, released = ui.btn & ~btn, keys, k, now = plat_ms();
@@ -1183,16 +1294,34 @@ static void input(void)
                 v = 1u;
             ui.key_note[k] = (int8_t)note;
             ui.last_key = (int8_t)k;
+            if (!ui.rec && running && !arp_on && pat_notes(CUR_PAT)) {   /* the pattern playing: transposed */
+                char t[8];
+                val[PL_STRANS] = (int16_t)clamp(note - 60, -24, 24);
+                ui.key_tr |= bit;
+                signed_text(val[PL_STRANS], t);
+                app_say("TRANSPOSE", t);
+                continue;
+            }
+            if (ui.rec)
+                rec_key(k, (uint32_t)note, v);
             if (val[GL_LOCAL])
                 ev_push(NQ_ON, (uint32_t)note, v);
-            key_note_out(1, (uint32_t)note, v);
+            if (!val[GL_LOCAL] || !arp_on)   /* (the arp sends its own notes) */
+                key_note_out(1, (uint32_t)note, v);
         } else if (!(keys & bit) && (ui.keys & bit)) {
+            if (ui.key_tr & bit) {
+                ui.key_tr &= ~bit;
+                continue;
+            }
+            if (ui.rec)
+                rec_key_up(k);
             if (val[GL_LOCAL])
                 ev_push(NQ_OFF, (uint32_t)ui.key_note[k], 0);
-            key_note_out(0, (uint32_t)ui.key_note[k], 0);
+            if (!val[GL_LOCAL] || !arp_on)
+                key_note_out(0, (uint32_t)ui.key_note[k], 0);
         }
     }
-    if (keys && ui.last_key >= 0 && (keys >> ui.last_key & 1u)) {
+    if (keys && ui.last_key >= 0 && (keys >> ui.last_key & 1u) && !(ui.key_tr >> ui.last_key & 1u)) {
         uint32_t pr = touch_pressure((uint32_t)ui.last_key);
         if (pr != (uint32_t)(key_press * 127.0f + 0.5f) && val[GL_MIDIOUT])
             plat_midi_send(0x0Au | (0xA0u | out_ch()) << 8 | (uint32_t)ui.key_note[ui.last_key] << 16 | pr << 24,
@@ -1217,12 +1346,54 @@ static void input(void)
         page_button(PG_GLOBAL, PG_MIDI);
     if (pressed >> B_LFO & 1u)
         page_button(PG_LFO, PG_MATRIX);
-    if ((pressed >> B_ARP & 1u) || (pressed >> B_SEQ & 1u) || (pressed >> B_REC & 1u))
-        app_say("PATTERNS", "COME IN V0.4");
-    if (pressed >> B_PLAY & 1u) {
-        running = (uint8_t)!running;
-        app_say("CLOCK", running ? "RUNNING" : "STOPPED");
+    if (pressed >> B_ARP & 1u) {         /* ARP: a tap on or off, held its page */
+        ui.arp_ms = now;
+        ui.arp_held = 0;
     }
+    if ((btn >> B_ARP & 1u) && !ui.arp_held && now - ui.arp_ms >= 500u) {
+        ui.arp_held = 1;
+        page_show(PG_ARP);
+    }
+    if ((released >> B_ARP & 1u) && !ui.arp_held)
+        arp_set(!arp_on);
+    if (pressed >> B_SEQ & 1u)
+        page_button(PG_SEQ, PG_GEN);
+    if (pressed >> B_REC & 1u) {         /* REC: the keys into the pattern */
+        ui.rec = (uint8_t)!ui.rec;
+        if (ui.rec) {
+            char t[12];
+            if (arp_on)
+                arp_on = 0;
+            ui.rec_step = 0;
+            ui.rec_prev = -1;
+            for (k = 0; k < NKEYS; k++)
+                ui.rec_from[k] = -1;
+            if (ui.page != PG_SEQ)
+                page_show(PG_SEQ);
+            text_cpy(t, running ? "LIVE" : "STEP 1");
+            app_say("REC", t);
+        } else {
+            app_say("REC", "OFF");
+        }
+    }
+    if (pressed >> B_PLAY & 1u) {        /* PLAY: the sequencer (or the arp's clock), from the top */
+        if (running) {
+            running = 0;
+        } else {
+            start_req = 1;
+            running = 1;
+        }
+        app_say(running ? "PLAY" : "STOP", running && !arp_on ? (pat_notes(CUR_PAT) ? "SEQUENCER" : "CLOCK") : "");
+    }
+    if (pressed >> B_SEL & 1u) {
+        ui.sel_ms = now;
+        ui.sel_clean = 1;
+    }
+    for (k = 0; k < NE; k++)
+        if (e[k])
+            ui.sel_clean = 0;
+    if ((released >> B_SEL & 1u) && ui.sel_clean && now - ui.sel_ms < 400u && ui.rec && !running)
+        rec_rest();
     if ((pressed >> B_OCTDN & 1u) || (pressed >> B_OCTUP & 1u)) {
         char t[8];
         octave = (int8_t)clamp(octave + ((pressed >> B_OCTUP & 1u) ? 1 : -1), -3, 3);
@@ -1267,7 +1438,15 @@ static void input(void)
     }
     if (e[EN_ALGO])
         param_turn(PR_ENGINE, e[EN_ALGO]);
-    if (e[EN_SELECT]) {
+    if (e[EN_SELECT] && ui.rec && !running) {   /* step recording: SELECT moves the cursor */
+        char t[12];
+        uint32_t len = CUR_PAT->len;
+        ui.rec_step = (uint8_t)(((int32_t)ui.rec_step + e[EN_SELECT] % (int32_t)len + (int32_t)len) % (int32_t)len);
+        ui.rec_prev = -1;
+        text_cpy(t, "STEP ");
+        int_text(ui.rec_step + 1, t + 5);
+        app_say("REC", t);
+    } else if (e[EN_SELECT]) {
         char t[12];
         tempo = (uint16_t)clamp(tempo + accel(e[EN_SELECT]), 30, 300);
         int_text(tempo, t);
@@ -1292,10 +1471,15 @@ void app_input_only(void) { input(); }
 static void leds(void)
 {
     static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO,
-                                             B_LFO, B_LFO, B_ENV, B_SAVE};
+                                             B_LFO, B_LFO, B_ENV, B_ARP, B_SEQ, B_SEQ, B_SAVE};
     uint32_t b = 1u << PAGE_BTN[ui.page];
-    if (running)
+    float beat = tick_view * (1.0f / 24.0f);
+    if (running && beat - (float)(int32_t)beat < 0.5f)   /* PLAY: the beat */
         b |= 1u << B_PLAY;
+    if (arp_on)
+        b |= 1u << B_ARP;
+    if (ui.rec)
+        b |= 1u << B_REC;
     if (ui.dirty)
         b |= 1u << B_SAVE;
     plat_glow(1);
@@ -1344,7 +1528,7 @@ static void header(void)
         cv_text(x + 2, 1, &FONT_B, "*", D_ALERT);
     cv_text(6, 19, &FONT_XS, PAGE[ui.page].name, D_GRAY);
     for (i = 0; i < NPAGES - 1u; i++)
-        cv_rect(86 + (int32_t)i * 7, 22, 5, 5, i == ui.page ? D_ACC : D_DIM);
+        cv_rect(84 + (int32_t)i * 6, 23, 4, 4, i == ui.page ? D_ACC : D_DIM);
     int_text((int32_t)bpm, t);
     text_cat(t, ext_on ? " EXT" : " BPM");
     cv_text(236 - text_w(&FONT_XS, t), 19, &FONT_XS, t, running ? D_ALERT : ext_on ? D_INK : D_GRAY);
@@ -1373,7 +1557,7 @@ static void page_home(void)
     }
     cv_rect(8, 92, 224, 1, D_CELL);
     bar(8, 142, 160, 6, (int32_t)(fpl_env_view * 100.0f), 0, 100, D_ACC2);   /* the amp envelope */
-    if (nheld) {
+    if (gated) {
         note_text((int)(fpl_note_view + 0.5f), t);
         cv_text(232 - text_w(&FONT_B, t), 132, &FONT_B, t, D_INK);
     }
@@ -1593,6 +1777,121 @@ static void page_cyc(void)               /* the cycling envelope's shape, and wh
     cv_text(8, 138, &FONT_XS, "A MATRIX SOURCE: CYC ENV", D_DIM);
 }
 
+/* SEQUENCER and GENERATE: the pattern, 16 steps a row (as many rows as its length takes, the taller the fewer); a
+ * note a bar, as high as its pitch (in the pattern's range), reaching on into the next step when tied; bright when
+ * accented; the step playing lit, REC's cursor outlined */
+static void pattern_grid(void)
+{
+    const pattern_t *pt = CUR_PAT;
+    uint32_t i, len = pt->len, cur = sq_cur, rows = (len + 15u) / 16u;
+    int32_t lo = 127, hi = 0, range, rh = 110 / (int32_t)(rows ? rows : 1u), ch = rh - 3;
+    for (i = 0; i < len; i++)
+        if (pt->vel[i] & 0x7Fu) {
+            lo = pt->note[i] < lo ? pt->note[i] : lo;
+            hi = pt->note[i] > hi ? pt->note[i] : hi;
+        }
+    if (hi < lo)
+        lo = hi = 60;
+    range = hi - lo;
+    if (range < 12) {
+        lo -= (12 - range) / 2;
+        range = 12;
+    }
+    for (i = 0; i < rows * 16u; i++) {
+        int32_t x = 8 + (int32_t)(i % 16u) * 14, y = 2 + (int32_t)(i / 16u) * rh;
+        uint32_t v = pt->vel[i] & 0x7Fu;
+        int playing = running && !arp_on && i == cur;
+        if (i >= len) {
+            cv_rect(x + 6, y + ch / 2, 2, 2, D_CELL);
+            continue;
+        }
+        cv_rect(x, y, 13, ch, playing ? D_ACC2 : (i % 4u == 0u ? RGB(40, 40, 40) : D_CELL));
+        if (ui.rec && !running && i == ui.rec_step) {
+            cv_rect(x, y, 13, 1, D_ALERT);
+            cv_rect(x, y + ch - 1, 13, 1, D_ALERT);
+            cv_rect(x, y, 1, ch, D_ALERT);
+            cv_rect(x + 12, y, 1, ch, D_ALERT);
+        }
+        if (v) {
+            int32_t ny = y + ch - 6 - (pt->note[i] - lo) * (ch - 9) / range;
+            uint16_t c = playing ? D_INK : v >= 110u ? D_ACC : D_ACC2;
+            cv_rect(x + 2, ny, (pt->vel[i] & ST_TIE) && i + 1u < len && (i + 1u) % 16u ? 13 : 9, ch > 40 ? 5 : 3, c);
+        }
+    }
+}
+
+static void page_seq(void)
+{
+    const pattern_t *pt = CUR_PAT;
+    char t[40], n[8];
+    pattern_grid();
+    text_cpy(t, "PATTERN ");
+    int_text(play.cur + 1, n);
+    text_cat(t, n);
+    text_cat(t, "   ");
+    int_text(pat_notes(pt), n);
+    text_cat(t, n);
+    text_cat(t, " NOTES");
+    if (val[PL_STRANS]) {
+        text_cat(t, "   ");
+        signed_text(val[PL_STRANS], n);
+        text_cat(t, n);
+        text_cat(t, " ST");
+    }
+    cv_text(8, 116, &FONT_XS, t, D_GRAY);
+    if (ui.rec) {
+        text_cpy(t, "REC ");
+        if (running)
+            text_cat(t, "LIVE");
+        else {
+            text_cat(t, "STEP ");
+            int_text(ui.rec_step + 1, n);
+            text_cat(t, n);
+        }
+        cv_text(232 - text_w(&FONT_XS, t), 116, &FONT_XS, t, D_ALERT);
+    } else if (arp_on) {
+        cv_text(232 - text_w(&FONT_XS, "ARP ON"), 116, &FONT_XS, "ARP ON", D_ALERT);
+    }
+    if (ui.page == PG_GEN)
+        cv_text(8, 138, &FONT_T, "TURN ANY: NEW NOTES.  DENSITY 0: EMPTY", D_DIM);
+    else if (ui.rec && !running)
+        cv_text(8, 138, &FONT_T, "KEY: NOTE  SEL TAP: REST  SELECT: STEP", D_DIM);
+    else if (ui.rec)
+        cv_text(8, 138, &FONT_T, "PLAY ALONG: THE KEYS WRITE AS IT GOES", D_DIM);
+    else
+        cv_text(8, 138, &FONT_T, "PLAYING, KEYS TRANSPOSE.  SEQ: GENERATE", D_DIM);
+}
+
+/* ARP: on or off, and the order it plays the notes held in, the step playing lit */
+static void page_arp(void)
+{
+    uint8_t note[ARP_MAX], vel[ARP_MAX];
+    uint32_t n = arp_order(note, vel), i, show = n > 32u ? 32u : n;
+    int32_t lo = 127, hi = 0, range, w = show ? 224 / (int32_t)show : 0, cur = ar_view;
+    char t[16];
+    cv_text(8, 2, &FONT_M, arp_on ? "ARP ON" : "ARP OFF", arp_on ? D_ACC : D_DIM);
+    if (arp_on && val[PL_AHOLD])
+        cv_text(232 - text_w(&FONT_XS, "HOLD"), 8, &FONT_XS, "HOLD", D_ALERT);
+    if (!show) {
+        cv_text(8, 70, &FONT_XS, arp_on ? "HOLD SOME KEYS" : "ARP: A TAP TURNS IT ON", D_GRAY);
+    } else {
+        for (i = 0; i < show; i++) {
+            lo = note[i] < lo ? note[i] : lo;
+            hi = note[i] > hi ? note[i] : hi;
+        }
+        range = hi - lo < 12 ? 12 : hi - lo;
+        for (i = 0; i < show; i++) {
+            int32_t x = 8 + (int32_t)i * w, h = 8 + (note[i] - lo) * 70 / range;
+            cv_rect(x, 118 - h, w > 3 ? w - 2 : 1, h, arp_on && (int32_t)i == cur ? D_INK : D_ACC);
+        }
+        note_text(lo, t);
+        cv_text(8, 122, &FONT_T, t, D_GRAY);
+        note_text(hi, t);
+        cv_text(232 - text_w(&FONT_T, t), 122, &FONT_T, t, D_GRAY);
+    }
+    cv_text(8, 138, &FONT_T, "ARP: A TAP ON / OFF.  HELD: THIS PAGE", D_DIM);
+}
+
 static void page_save(void)
 {
     char t[24], n[NAME_LEN + 2];
@@ -1628,7 +1927,7 @@ static uint32_t mid_sig(void)
         h = sig_mix(h, c, 2);
     }
     if (ui.page == PG_HOME) {
-        int32_t lv = (int32_t)(fpl_env_view * 100.0f), n = nheld ? (int32_t)(fpl_note_view + 0.5f) : -1;
+        int32_t lv = (int32_t)(fpl_env_view * 100.0f), n = gated ? (int32_t)(fpl_note_view + 0.5f) : -1;
         h = sig_mix(h, &ui.scope_rev, sizeof ui.scope_rev);
         h = sig_mix(h, &lv, sizeof lv);
         h = sig_mix(h, &n, sizeof n);
@@ -1642,6 +1941,16 @@ static uint32_t mid_sig(void)
     } else if (ui.page == PG_CYC) {
         int32_t cv = (int32_t)(cyc_view * 100.0f);
         h = sig_mix(h, &cv, sizeof cv);
+    } else if (ui.page == PG_SEQ || ui.page == PG_GEN) {
+        uint8_t st[4] = {sq_cur, ui.rec, ui.rec_step, (uint8_t)(running | arp_on << 1)};
+        h = sig_mix(h, CUR_PAT, sizeof(pattern_t));
+        h = sig_mix(h, st, sizeof st);
+    } else if (ui.page == PG_ARP) {
+        int16_t a[2] = {ar_view, (int16_t)(arp_on | nheld << 1)};
+        uint32_t i;
+        for (i = 0; i < nheld; i++)
+            h = sig_mix(h, (const void *)&held[i].note, 1);
+        h = sig_mix(h, a, sizeof a);
     } else if (ui.page == PG_SAVE) {
         h = sig_mix(h, ed_name, sizeof ed_name);
         h = sig_mix(h, &ui.target, 1);
@@ -1662,6 +1971,9 @@ static void middle(void)
     case PG_LFO: page_lfo(); break;
     case PG_MATRIX: page_matrix(); break;
     case PG_CYC: page_cyc(); break;
+    case PG_ARP: page_arp(); break;
+    case PG_SEQ:
+    case PG_GEN: page_seq(); break;
     default: page_list(); break;
     }
     cv_blit(0, MID_Y);
@@ -1724,6 +2036,9 @@ static void section_colours(void)
     case PG_CYC: acc1 = RGB(52, 210, 240), acc2 = RGB(30, 136, 166); break;                 /* modulation: cyan */
     case PG_REVERB:
     case PG_DELAY: acc1 = RGB(185, 140, 255), acc2 = RGB(120, 88, 176); break;              /* effects: violet */
+    case PG_ARP:
+    case PG_SEQ:
+    case PG_GEN: acc1 = RGB(255, 96, 208), acc2 = RGB(168, 56, 136); break;                 /* patterns: magenta */
     default: acc1 = RGB(237, 234, 224), acc2 = RGB(150, 148, 140); break;                   /* settings: ink */
     }
 }
@@ -1776,6 +2091,7 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
     input();
+    play_sync(now);
     if (pc_pending) {                    /* a program change in */
         char t[24];
         slot_load(pc_pending - 1u);
@@ -1860,7 +2176,43 @@ int app_expect(const char *what, int *got)
                 return 1;
             }
         return 0;
-    } else if (!strcmp(what, "boot"))      /* the boot screen is still up */
+    } else if (!strncmp(what, "step", 4)) {  /* stepN: step N's note in the pattern playing (-1: a rest) */
+        uint32_t n = 0;
+        for (i = 4; what[i] >= '0' && what[i] <= '9'; i++)
+            n = n * 10u + (uint32_t)(what[i] - '0');
+        if (n < 1u || n > NSTEP)
+            return 0;
+        *got = CUR_PAT->vel[n - 1u] & 0x7Fu ? CUR_PAT->note[n - 1u] : -1;
+    } else if (!strncmp(what, "tie", 3)) {   /* tieN: step N ties into the next */
+        uint32_t n = 0;
+        for (i = 3; what[i] >= '0' && what[i] <= '9'; i++)
+            n = n * 10u + (uint32_t)(what[i] - '0');
+        if (n < 1u || n > NSTEP)
+            return 0;
+        *got = (CUR_PAT->vel[n - 1u] & ST_TIE) != 0;
+    } else if (!strcmp(what, "pat_notes"))
+        *got = (int)pat_notes(CUR_PAT);
+    else if (!strcmp(what, "seq_step"))  /* the step playing, 1..64 (0: none) */
+        *got = sq_cur == 0xFFu ? 0 : sq_cur + 1;
+    else if (!strcmp(what, "seq_fired"))
+        *got = (int)sq_fired;
+    else if (!strcmp(what, "arp_fired"))
+        *got = (int)ar_fired;
+    else if (!strcmp(what, "arp"))
+        *got = arp_on;
+    else if (!strcmp(what, "rec"))
+        *got = ui.rec;
+    else if (!strcmp(what, "rec_step"))
+        *got = ui.rec_step + 1;
+    else if (!strcmp(what, "gated"))
+        *got = gated;
+    else if (!strcmp(what, "out_note"))  /* the arp's or the sequencer's note out over MIDI (-1: none) */
+        *got = out_note;
+    else if (!strcmp(what, "tick"))      /* the transport, in MIDI clocks */
+        *got = (int)tick_view;
+    else if (!strcmp(what, "play_dirty"))
+        *got = play_dirty;
+    else if (!strcmp(what, "boot"))      /* the boot screen is still up */
         *got = ui.boot_until != 0;
     else if (!strcmp(what, "mslot"))
         *got = ui.mslot + 1;

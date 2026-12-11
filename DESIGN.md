@@ -53,9 +53,9 @@ and pressure. Each button opens the page its label names; pressing it again step
 | LFO | LFO (v0.3) |
 | FX | REVERB → DELAY |
 | GLO | GLOBAL → MIDI |
-| ARP | Arpeggiator on / off; held: its page (v0.4) |
-| SEQ | The step sequencer (v0.4) |
-| REC / PLAY | Record into the sequencer from the keys / play it (v0.4) |
+| ARP | Arpeggiator on / off; held: its page |
+| SEQ | SEQUENCER → GENERATE |
+| REC / PLAY | Record into the pattern from the keys / play it (or run the arp's clock) |
 | SAVE | Save the preset to its slot; held: choose a slot (and a name) |
 | OCT− / OCT+ | Keyboard octave |
 
@@ -75,6 +75,32 @@ and pressure. Each button opens the page its label names; pressing it again step
 
 HOME shows the preset's number and name, the engine, the scope and the four values. Every page keeps the header
 (preset, engine, BPM, held notes) and the knob row from today's screens.
+
+## Patterns (v0.4)
+
+Decided 2026-12-10, building it:
+
+- **PLAY plays the sequencer** unless the arp is on: no sequencer mode to choose. An empty pattern runs the clock
+  alone, as PLAY did before. The arp and the sequencer take turns (ARP on stops the pattern, REC turns ARP off).
+- **16 patterns** of up to 64 steps, not tied to presets (a preset is 80 bytes; 128 patterns would not fit the
+  store). A step is a note, a velocity and a tie (legato into the next, with the preset's glide); a pattern has its
+  length, rate (1/4 … 1/32, triplets), swing (50–75 %) and gate. One store object, `OBJ_PLAY` at 0xD4000
+  (2.2 KB), with the ARP and GENERATE values. Saved by itself 2.5 s after a change, but only once nothing plays: an
+  erase silences the sound for 8–17 ms.
+- **The first start generates all 16**, each its own root, scale and density, so PLAY makes music at once (as
+  FM-PLAITS did).
+- **The keys transpose a pattern playing** (latched, from C4), as on the MicroFreak; with an empty pattern they play.
+- **REC:** stopped, step recording (a key writes and moves on, a key held into the next ties, a SEL tap writes a
+  rest, SELECT moves the cursor); playing, live recording quantized to the nearest step, a held note tied over the
+  steps it covers.
+- **GENERATE is FM-PLAITS's generator**, taken to 64 steps, with its rolled-once dice. "Roll the dice" became a
+  SEED knob: turning back gives a pattern back. Any GENERATE knob rewrites the pattern; DENSITY 0 empties it.
+- **ARP:** UP, DOWN, UP/DN, RANDOM, ORDER over 1–4 octaves; rate, gate, swing; HOLD latches a chord until the next.
+  Stopped, it starts at the first note; running, on the transport's next pair of steps.
+- **Timing:** the transport counts MIDI clocks (24 a quarter) in the audio, once a block (128 frames, 2.9 ms): steps
+  land within a block. A sender's clock is followed clock by clock (never more than one clock ahead or behind), its
+  Start from the top at its next clock.
+- **Patterns colour:** magenta, the fifth section colour.
 
 ## The look
 
@@ -146,8 +172,10 @@ twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled m
    After the MicroFreak, more: a cycling envelope (ENV / LOOP / RUN; rise, fall, hold; ENV's third page, a matrix
    source); assignable destinations (23 preset parameters, each across its whole range, read through the matrix's
    offsets once a block); and MATRIX drawn as a grid, sources by destinations with an ASSIGN column.
-3. **v0.4, patterns.** Arpeggiator; a 16–64 step sequencer recorded from the keys (REC / PLAY), with a GENERATE
-   action (FM-PLAITS's generator) that writes an editable pattern; MIDI clock sync; the sequencer and arp out over MIDI.
+3. **v0.4, patterns** (built; tested in the simulator and fm1-emu). Arpeggiator; a 64-step sequencer with 16
+   patterns, recorded from the keys (step and live), transposed from the keys; GENERATE (FM-PLAITS's generator, with a
+   SEED knob) writes an editable pattern; MIDI clock followed clock by clock; the arp and the sequencer out over MIDI.
+   See "Patterns (v0.4)" above.
 4. **Later.** Paraphony (2–4 voices sharing the filter), Bluetooth MIDI (fm1-base's own stack), a companion page for
    presets on a computer, the 32 factory sounds refined.
 
