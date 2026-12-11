@@ -34,10 +34,11 @@ struct fpl_params fpl = {
     .harmonics = 0.5f, .timbre = 0.5f, .morph = 0.5f, .engine = FPL_VA, .active = 1,
     .filter_type = FPL_LP, .cutoff = 120.0f, .resonance = 0.0f,
     .amp_a = 0.002f, .amp_d = 0.3f, .amp_s = 1.0f, .amp_r = 0.2f,
-    .mod_a = 0.002f, .mod_d = 0.3f, .mod_s = 0.0f, .mod_r = 0.2f};
+    .mod_a = 0.002f, .mod_d = 0.3f, .mod_s = 0.0f, .mod_r = 0.2f, .level = 1.0f};
 volatile float fpl_scope[240];
 volatile unsigned fpl_scope_ready;
 volatile float fpl_env_view;
+volatile float fpl_modenv_view;
 volatile float fpl_note_view;
 
 static const char *const names[FPL_ENGINES] = {
@@ -137,7 +138,7 @@ static struct adsr amp_env = {0.0f, 4}, mod_env = {0.0f, 4};
 static unsigned gate;
 /* the filter (after the engine) and the low pass gate's two poles (FM-PLAITS's) */
 static struct svf vcf;
-static float lpg1, lpg2, vcf_cut_s = -1.0f;
+static float lpg1, lpg2, vcf_cut_s = -1.0f, level_s = 1.0f;
 /* scope */
 static unsigned scope_n, scope_decim, scope_count, scope_armed;
 static float scope_prev;
@@ -592,6 +593,7 @@ AC void fpl_render_add(int32_t *out)
     struct adsr_k mk, ak;
     adsr_set(&mk, fpl.mod_a, fpl.mod_d, fpl.mod_s, fpl.mod_r, (float)N);
     adsr_run(&mod_env, &mk);
+    fpl_modenv_view = mod_env.v;
     float cut = fpl.cutoff + fpl.key_track * (note_cur - 60.0f) + fpl.fenv_amount * mod_env.v * 96.0f +
                 fpl.fvel_amount * velocity * 48.0f;
     cut = clampf(cut, 0.0f, 124.0f);
@@ -606,6 +608,7 @@ AC void fpl_render_add(int32_t *out)
     float active = fpl.active ? 1.0f : 0.0f;
     adsr_set(&ak, fpl.amp_a, fpl.amp_d, fpl.amp_s, fpl.amp_r, 1.0f);
     float drive = 1.0f + res * 0.5f;
+    float lvl = clampf(fpl.level, 0.0f, 1.0f), lvl_step = (lvl - level_s) * (1.0f / (float)N);
     for (unsigned i = 0; i < N; ++i) {
         adsr_run(&amp_env, &ak);
         float env = amp_env.v, lp, hp;
@@ -623,7 +626,8 @@ AC void fpl_render_add(int32_t *out)
         } else {
             y *= env;
         }
-        buf[i] = y * vgain * active;
+        level_s += lvl_step;             /* (a ramp across the block: the LEVEL's changes do not click) */
+        buf[i] = y * vgain * active * level_s;
         fx_dry[i] = soft(buf[i] * 2.0f) * 0.7f;
     }
     /* synced ping-pong delay + black-hole reverb, then the output stage */

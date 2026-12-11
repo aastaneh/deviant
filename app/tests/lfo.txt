@@ -1,0 +1,81 @@
+# Deviant v0.3's LFO and mod matrix in the host simulator
+wait 900
+# LFO: its page, then MATRIX, then back
+tap LFO
+wait 100
+expect page 9
+tap LFO
+wait 100
+expect page 10
+tap LFO
+wait 100
+expect page 9
+# a free rate: the default (64) is 0.93 Hz
+expect lfo_hz >88
+expect lfo_hz <98
+# SYNC on, RATE (CC 22) at 1/4: at 120 BPM, 2 Hz
+turn K3 1
+wait 30
+expect lsync 1
+midi USB B0 16 3A
+wait 30
+expect lrate 58
+expect lfo_hz 200
+# MATRIX slot 1: WHEEL > PITCH, all the way (CC 24): the wheel up is two octaves up
+tap LFO
+wait 100
+expect page 10
+expect mslot 1
+turn K2 5
+wait 30
+expect m1s 5
+expect m1d 0
+midi USB B0 18 7F
+wait 30
+expect m1a 63
+midi USB B0 01 7F
+midi USB 90 3C 64
+wait 100
+expect mod_pitch 2400
+midi USB B0 01 00
+wait 50
+expect mod_pitch 0
+# slot 2: LFO > CUTOFF; the LFO swings all the way in a second
+turn K1 1
+wait 30
+expect mslot 2
+turn K2 1
+turn K3 4
+wait 30
+expect m2s 1
+expect m2d 4
+midi USB B0 19 7F
+wait 30
+expect m2a 63
+expect lfo_span >-5000
+wait 1000
+expect lfo_span >1500
+# RETRIG KEY: a new note starts the LFO's cycle again
+tap LFO
+wait 100
+turn K4 1
+wait 30
+expect lretrig 1
+midi USB 80 3C 00
+wait 300
+midi USB 90 3C 64
+wait 10
+expect lfo_phase <80
+midi USB 80 3C 00
+# the LFO and the matrix are the preset's: saved, and there after a restart
+tap SAVE
+wait 100
+expect dirty 0
+reboot
+wait 900
+expect m1s 5
+expect m1a 63
+expect m2d 4
+expect lsync 1
+expect lretrig 1
+expect lrate 58

@@ -98,13 +98,14 @@ HOME shows the preset's number and name, the engine, the scope and the four valu
 
 ## Presets
 
-- A preset is one record of 60 bytes: a name (11 characters), a count, and up to 48 values, one byte each (value
-  minus its lowest), in the order of `app/params.c`. The count says how many values a build saved: a later build
+- A preset is one record of 80 bytes: a name (12 characters), a count, a layout byte, and up to 64 values, one byte
+  each (value minus its lowest), in the order of `app/params.c`. The count says how many values a build saved: a later build
   reads an older preset and gives the values it added their defaults. So parameters are only ever added, at the end.
-  v0.2 uses 33 of the 48.
-- 128 slots in two fm1-base store objects (`OBJ_BANK0`, `OBJ_BANK1`, 64 presets, 3840 bytes: the store's most per
-  object), at 0xD8000 and 0xDA000. Saving a preset writes its bank whole, torn-write safe (A/B sectors).
-- Factory presets live in the code (`params.c`) until a bank is first saved. v0.2 has 17, at least one for each engine;
+  v0.3 uses 49 of the 64. (v0.2's 60-byte record had room for 48: too few for the LFO and the matrix. It changed
+  before any release, and a v0.2 record is not read.)
+- 128 slots in three fm1-base store objects (`OBJ_BANK0..2`: 48, 48 and 32 presets; 48 x 80 bytes is the store's most
+  per object), at 0xD8000, 0xDA000 and 0xD6000. Saving a preset writes its bank whole, torn-write safe (A/B sectors).
+- Factory presets live in the code (`params.c`) until a bank is first saved. v0.3 has 20, at least one for each engine;
   the aim is about 32, designed by ear. A blank slot loads INIT.
 - The global settings (MIDI channel, pressure destination, tune …) are a separate record, kept apart from the presets.
 
@@ -114,7 +115,10 @@ HOME shows the preset's number and name, the engine, the scope and the four valu
    velocity and pressure; MIDI notes, bend, aftertouch, sustain, program change, the CC map; 128 preset slots with
    SAVE and browsing; the HOME, OSCILLATOR, FILTER, AMP ENV, MOD ENV, REVERB, DELAY, GLOBAL and MIDI pages. The
    generator and its pages leave the default build.
-2. **v0.3, modulation.** LFO (shapes, free or synced), the 4-slot mod matrix, pressure and mod wheel as sources.
+2. **v0.3, modulation** (built; tested in the simulator). LFO: SINE, TRI, SAW, SQUARE, S&H, DRIFT; free (0.02–41 Hz)
+   or synced (8 bars–1/32); FREE or KEY retrigger. A 4-slot matrix: sources LFO, MOD ENV, VELOCITY, PRESSURE, WHEEL,
+   KEY, RANDOM; destinations PITCH, HARMONICS, TIMBRE, MORPH, CUTOFF, RESONANCE, LEVEL, LFO RATE. LFO button: LFO,
+   then MATRIX (K1 the slot, K2–K4 source, destination, amount). CCs 22–27.
 3. **v0.4, patterns.** Arpeggiator; a 16–64 step sequencer recorded from the keys (REC / PLAY), with a GENERATE
    action (FM-PLAITS's generator) that writes an editable pattern; MIDI clock sync; the sequencer and arp out over MIDI.
 4. **Later.** Paraphony (2–4 voices sharing the filter), Bluetooth MIDI (fm1-base's own stack), a companion page for

@@ -2,7 +2,7 @@
 
 A playable mono synth for the M-VAVE FM-1. Sixteen synthesis engines after Mutable Instruments **Plaits** go through
 a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**), then a black hole **reverb** and a
-ping-pong **delay**. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
+ping-pong **delay**, with an **LFO** and a four-slot **mod matrix** to move it. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
 **MIDI** from a sequencer. Black screen, white / yellow / orange / red.
 
 Deviant continues [FM-PLAITS](https://github.com/Narti-Live/fm1-fm-plaits) by @narti_live. The engines are C ports
@@ -23,7 +23,7 @@ of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to 
 | **SEL** (held) | K1–K4's second row on the page (shown in orange) |
 | **SAVE** | A tap saves over the preset loaded; SAVE lights while there are unsaved edits. Held: the SAVE page (below) |
 | **PLAY** | Runs the clock: MIDI Start and clock out (when MIDI OUT is on); press again to stop |
-| **LFO, ARP, SEQ, REC** | Not yet: the LFO comes in v0.3, the arpeggiator and the sequencer in v0.4 |
+| **ARP, SEQ, REC** | Not yet: the arpeggiator and the sequencer come in v0.4 |
 
 The header shows the preset's number and name, the page, and the tempo (red while the clock runs, EXT while a
 sender's clock sets it). Turning a knob shows its new value in the footer. The keys light while held.
@@ -39,6 +39,7 @@ Each button opens its section's first page; press it again for the second.
 | **ENV** | AMP ENV, then MOD ENV |
 | **FX** | REVERB, then DELAY |
 | **GLO** | GLOBAL, then MIDI |
+| **LFO** | LFO, then MATRIX |
 
 ### HOME
 
@@ -93,6 +94,44 @@ MIX, SIZE, DECAY and TONE. DECAY at its top reads FRZ: the reverb freezes and ho
 MIX, TIME, FEEDBACK and SYNC. With SYNC on, TIME is a division of the tempo (1/32 to 1/2, dotted and triplet ones
 too); with it off, 20 ms to 1.47 s.
 
+### LFO
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Shape: SINE, TRI, SAW, SQUARE, S&H, DRIFT | Rate | Sync | Retrigger: FREE or KEY |
+
+With SYNC off the rate is free, 0.02 to 41 Hz; with it on, one cycle lasts a division of the tempo, from 8 bars to
+1/32 (triplets too). **S&H** holds a new random value each cycle; **DRIFT** glides between them. **KEY** starts the
+cycle again at each new attack; **FREE** lets it run. The page draws the shape and where the LFO is in it.
+
+The LFO does nothing on its own: route it in the MATRIX.
+
+### MATRIX
+
+Four slots, each a **source**, a **destination** and an **amount** (−63 to +63). K1 picks the slot; K2, K3 and K4 set
+its source, destination and amount. Small amounts are fine (vibrato), the ends are full scale.
+
+| Sources | |
+|---|---|
+| LFO | −1 to +1 |
+| MOD ENV | The MOD ENV page's envelope, 0 to 1 |
+| VELOCITY | The note's, after GLOBAL's curve |
+| PRESSURE | The keys' or MIDI's |
+| WHEEL | The mod wheel (CC 1) |
+| KEY | The note, from C4: −1 three octaves down, +1 three up |
+| RANDOM | A new value at each attack |
+
+| Destinations | At full amount |
+|---|---|
+| PITCH | ±24 semitones |
+| HARMONIC, TIMBRE, MORPH | The whole range |
+| CUTOFF | ±8 octaves |
+| RESO | The whole range |
+| LEVEL | Down to silence (a tremolo with the LFO) |
+| LFO RATE | ±4 octaves |
+
+The mod wheel gives a little vibrato by itself, unless a slot takes WHEEL as its source.
+
 ### GLOBAL and MIDI
 
 The FM-1's settings, not the preset's. They are kept when you leave these pages.
@@ -109,7 +148,8 @@ These pages also show **SOUND CPU**: how much of its time the sound takes, now a
 
 ## Presets
 
-There are 128 slots. Slots 1–17 hold factory sounds, at least one for each engine. The rest start as INIT, a plain
+There are 128 slots. Slots 1–20 hold factory sounds, at least one for each engine; 18–20 show off the LFO and the
+matrix. The rest start as INIT, a plain
 sound with the filter open.
 
 - **Browse:** turn PRESETS. A MIDI program change does the same.
@@ -127,7 +167,7 @@ Over USB, on the GLOBAL channel (OMNI: any).
 **In:**
 - notes, with velocity;
 - pitch bend (the preset's range);
-- mod wheel (CC 1: vibrato);
+- mod wheel (CC 1: vibrato, or a matrix source);
 - channel and poly pressure (to GLOBAL's destination);
 - sustain (CC 64);
 - all notes off (CC 120, 123);
@@ -148,11 +188,13 @@ Over USB, on the GLOBAL channel (OMNI: any).
 | 20 | Coarse | 77 | Filter env amount |
 | 21 | Fine | 78 | Key tracking |
 | 71 | Resonance | 91 / 92 | Reverb mix / delay mix |
+| 22 | LFO rate | 23 | LFO shape |
+| 24–27 | Matrix amounts, slots 1–4 | | |
 
 ## Saved data and other firmwares
 
-Deviant keeps its settings in Felucca's settings sectors (0xFC000), and the presets in two banks of 64 at 0xD8000
-and 0xDA000 (two 4 KiB sectors each, written whole and safely). It ignores what another firmware left there and
+Deviant keeps its settings in Felucca's settings sectors (0xFC000), and the presets in three banks (48, 48 and 32) at
+0xD8000, 0xDA000 and 0xD6000 (two 4 KiB sectors each, written whole and safely). It ignores what another firmware left there and
 starts from its factory presets. Saving overwrites those sectors: back up anything you want to keep before
 installing Deviant.
 

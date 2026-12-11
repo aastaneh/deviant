@@ -29,6 +29,20 @@ shot screen-global.png
 tap GLO
 wait 300
 shot screen-midi.png
+tap LFO
+wait 300
+shot screen-lfo.png
+tap LFO
+wait 100
+turn K2 1
+turn K3 4
+turn K4 6
+turn K1 1
+turn K2 4
+turn K3 3
+turn K4 4
+wait 300
+shot screen-matrix.png
 tap HOME
 wait 300
 press SAVE

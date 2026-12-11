@@ -26,6 +26,7 @@ run() {
 run host-build sh build.sh --host
 run host-basic $B/host/deviant_host app/tests/basic.txt $B/host
 run host-midi $B/host/deviant_host app/tests/midi.txt $B/host
+run host-lfo $B/host/deviant_host app/tests/lfo.txt $B/host
 run host-screens $B/host/deviant_host app/tests/screens.txt app/docs/img
 if [ -f $B/deviant.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/deviant.fwsc"

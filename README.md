@@ -1,14 +1,14 @@
 # Deviant
 
 A playable synth for the **M-VAVE FM-1**, on sixteen synthesis engines after Mutable Instruments Plaits. Shape a
-sound with a filter, two envelopes (or a low pass gate), a reverb and a delay. Keep it in one of 128 presets. Play it
-from the keys, with velocity and pressure, or from a sequencer over MIDI. The name is a nod to Arturia's MicroFreak,
-another digital synth built around Plaits oscillators.
+sound with a filter, two envelopes (or a low pass gate), an LFO and a mod matrix, a reverb and a delay. Keep it in
+one of 128 presets. Play it from the keys, with velocity and pressure, or from a sequencer over MIDI. The name is a
+nod to Arturia's MicroFreak, another digital synth built around Plaits oscillators.
 
 ![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's FILTER page](app/docs/img/screen-filter.png)
 
-**Status: v0.2 in development.** It builds and passes its tests in the simulator and in fm1-emu. It has not been
-played on an FM-1 yet. The plan, with what comes next (an LFO and modulation, then an arpeggiator and a sequencer):
+**Status: v0.3 in development.** It builds and passes its tests in the simulator and in fm1-emu. It has not been
+played on an FM-1 yet. The plan, with what comes next (an arpeggiator and a sequencer):
 [DESIGN.md](DESIGN.md).
 
 How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).

@@ -33,6 +33,7 @@ struct fpl_params {
     volatile float mod_a, mod_d, mod_s, mod_r;
     volatile int amp_mode;                   /* FPL_AMP_ADSR / FPL_AMP_LPG */
     volatile float avel_amount;              /* 0..1: how much velocity sets the level */
+    volatile float level;                    /* 0..1: the mod matrix's LEVEL, after the amp (1 = as the envelope says) */
 };
 extern struct fpl_params fpl;
 
@@ -41,6 +42,7 @@ extern struct fpl_params fpl;
 extern volatile float fpl_scope[240];
 extern volatile unsigned fpl_scope_ready;
 extern volatile float fpl_env_view; /* the amp envelope's level, for the panel */
+extern volatile float fpl_modenv_view; /* the mod envelope's, for the mod matrix (0..1) */
 extern volatile float fpl_note_view; /* the pitch sounding (MIDI note, with glide and bend), for the panel */
 
 const char *fpl_engine_name(unsigned engine);

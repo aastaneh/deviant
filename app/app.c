@@ -23,8 +23,10 @@ _Static_assert(APP_BLOCK == FPL_BLOCK, "app.h APP_BLOCK and dsp/fpl_port.h FPL_B
 #define DEVIANT_CREDIT "ENGINES AFTER PLAITS, VIA FM-PLAITS BY NARTI LIVE"
 #define SR 44100u
 #define NSLOTS 128
-#define BANK_SLOTS 64
-#define NAME_LEN 11
+#define BANK_SLOTS 48                    /* presets in a bank object: 48 x 80 bytes is PLAT_STORE_MAX */
+#define NBANKS 3                         /* 48 + 48 + 32 */
+#define NAME_LEN 12
+#define PRESET_MAGIC 0xD3u               /* a record of this layout (v0.3); v0.2's (60 bytes) never had it */
 
 /* --------------------------------------------------------------- values --- */
 static volatile int16_t val[NPARAM];     /* the live values: the edit buffer (0 .. NPR-1), then the global settings */
@@ -56,9 +58,14 @@ static float p_cut_hz(int v) { return 20.0f * e2((float)v * (120.0f / 127.0f) / 
 typedef struct {
     char name[NAME_LEN];                 /* not terminated when full */
     uint8_t count;                       /* parameters stored (NPR when saved); 0 = an empty slot (INIT) */
+    uint8_t magic;                       /* PRESET_MAGIC */
+    uint8_t rsv[2];
     uint8_t p[PRESET_BYTES];             /* value - lo, in params.c's order */
 } preset_t;
 _Static_assert(sizeof(preset_t) * BANK_SLOTS == PLAT_STORE_MAX, "a bank of presets is one store object");
+_Static_assert(BANK_SLOTS * NBANKS >= NSLOTS, "the banks hold every slot");
+
+static uint32_t bank_slots(uint32_t b) { return b + 1u < NBANKS ? BANK_SLOTS : NSLOTS - BANK_SLOTS * (NBANKS - 1u); }
 
 static preset_t bank[NSLOTS];
 static uint8_t slot;                     /* the preset loaded (0 .. 127; shown 1 .. 128) */
@@ -71,6 +78,7 @@ static void preset_put(preset_t *r, const char *name, const int16_t *v)   /* val
     for (i = 0; i < NAME_LEN && name[i]; i++)
         r->name[i] = name[i];
     r->count = NPR;
+    r->magic = PRESET_MAGIC;
     for (i = 0; i < NPR; i++)
         r->p[i] = (uint8_t)(pclamp((int)i, v[i]) - PARAM[i].lo);
 }
@@ -97,6 +105,7 @@ static void factory_slot(uint32_t s)     /* what a slot holds until it is saved 
     int16_t v[NPR];
     uint32_t i;
     memset(&bank[s], 0, sizeof bank[s]);
+    bank[s].magic = PRESET_MAGIC;
     if ((int)s >= NFACTORY)
         return;
     for (i = 0; i < NPR; i++)
@@ -109,13 +118,13 @@ static void factory_slot(uint32_t s)     /* what a slot holds until it is saved 
 static void banks_load(void)
 {
     uint32_t b, s;
-    for (b = 0; b < 2u; b++) {
-        int n = plat_store_size(OBJ_BANK0 + b) == (int)PLAT_STORE_MAX
-                    ? plat_store_load(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], PLAT_STORE_MAX)
-                    : -1;
-        for (s = 0; s < BANK_SLOTS; s++) {
+    for (b = 0; b < NBANKS; b++) {
+        int len = (int)(bank_slots(b) * sizeof(preset_t)),
+            n = plat_store_size(OBJ_BANK0 + b) == len ? plat_store_load(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], (uint32_t)len)
+                                                      : -1;
+        for (s = 0; s < bank_slots(b); s++) {
             const preset_t *r = &bank[b * BANK_SLOTS + s];
-            uint32_t i, ok = n == (int)PLAT_STORE_MAX && r->count <= PRESET_BYTES;
+            uint32_t i, ok = n == len && r->magic == PRESET_MAGIC && r->count <= PRESET_BYTES;
             for (i = 0; ok && i < NAME_LEN && r->name[i]; i++)   /* (another firmware's object is not ours) */
                 ok = r->name[i] >= ' ' && r->name[i] <= 'Z';
             if (!ok)
@@ -159,7 +168,7 @@ static int slot_save(uint32_t s)         /* the edit buffer into slot s, and its
         v[i] = val[i];
     preset_put(&bank[s], ed_name, v);
     slot = (uint8_t)s;
-    return plat_store_save(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], PLAT_STORE_MAX);
+    return plat_store_save(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], bank_slots(b) * sizeof(preset_t));
 }
 
 /* ------------------------------------------------------------ settings --- */
@@ -273,6 +282,9 @@ static volatile uint8_t nheld;
 static uint8_t sustain;
 static volatile float midi_press, key_press, wheel;   /* 0..1 */
 static volatile uint8_t last_vel;
+static float note_vel, note_rand;        /* the sounding note's velocity (curved, 0..1) and RANDOM (-1..1) */
+static uint32_t rand_state = 0x9E3779B9u;
+static uint8_t lfo_restart;              /* a new attack: RETRIG KEY starts the LFO again */
 static volatile uint8_t pc_pending;      /* a program change in, + 1, for the main loop */
 
 /* the main loop's notes (the keys) for the audio side: a single-producer queue */
@@ -305,7 +317,15 @@ static void sound_top(int retrigger)
         fpl_gate_off();
         return;
     }
-    fpl_gate_on((float)held[nheld - 1u].note, vel_curve(held[nheld - 1u].vel), retrigger);
+    note_vel = vel_curve(held[nheld - 1u].vel);
+    if (retrigger) {
+        rand_state ^= rand_state << 13;
+        rand_state ^= rand_state >> 17;
+        rand_state ^= rand_state << 5;
+        note_rand = (float)(int32_t)rand_state * 4.656613e-10f;
+        lfo_restart = 1;
+    }
+    fpl_gate_on((float)held[nheld - 1u].note, note_vel, retrigger);
 }
 
 static void held_drop(uint32_t i)
@@ -486,23 +506,141 @@ static float delay_seconds(void)
 
 static float c01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 
-static void voice_params(void)
+/* ---- the LFO (audio, once a block) */
+static float lfo_phase, lfo_out, lfo_sh, lfo_from, lfo_to;   /* lfo_out: -1..1 */
+static volatile float lfo_view, lfo_phase_view, lfo_hz_view;
+static float lfo_lo = 1.0f, lfo_hi = -1.0f;                  /* (the host's checks: how far it has swung) */
+
+static uint32_t lfo_rand(void)
 {
-    float press = midi_press > key_press ? midi_press : key_press;
+    rand_state ^= rand_state << 13;
+    rand_state ^= rand_state >> 17;
+    rand_state ^= rand_state << 5;
+    return rand_state;
+}
+
+static float lfo_rate_hz(void)           /* free: 0.02 .. 41 Hz; synced: a division of the tempo */
+{
+    int v = val[PR_LRATE];
+    if (val[PR_LSYNC]) {
+        uint32_t bpm = tempo_now();
+        return (float)(bpm ? bpm : 120u) / (60.0f * LDIV_Q[v * NLDIV / 128]);
+    }
+    return 0.02f * e2((float)v * (11.0f / 127.0f));
+}
+
+static void lfo_block(uint32_t n, float rate_mod)   /* rate_mod: octaves, from the matrix's LFO RATE */
+{
+    float hz = lfo_rate_hz() * e2(rate_mod), p, out;
+    int shape = val[PR_LSHAPE], wrapped = 0;
+    lfo_hz_view = hz;
+    if (lfo_restart) {
+        lfo_restart = 0;
+        if (val[PR_LRETRIG]) {
+            lfo_phase = 0.0f;
+            wrapped = 1;
+        }
+    }
+    lfo_phase += hz * (float)n / (float)SR;
+    if (lfo_phase >= 1.0f) {
+        lfo_phase -= (float)(int)lfo_phase;
+        wrapped = 1;
+    }
+    if (wrapped) {                       /* a new cycle: S&H and DRIFT take their next value */
+        lfo_from = lfo_to;
+        lfo_to = (float)(int32_t)lfo_rand() * 4.656613e-10f;
+        lfo_sh = lfo_to;
+    }
+    p = lfo_phase;
+    switch (shape) {
+    case LS_SINE: {                      /* a parabola pair: close to a sine, no tables */
+        float x = p < 0.5f ? p * 4.0f - 1.0f : 3.0f - p * 4.0f;   /* triangle -1..1 */
+        out = x * (1.5f - 0.5f * x * x);
+        break;
+    }
+    case LS_TRI: out = p < 0.5f ? p * 4.0f - 1.0f : 3.0f - p * 4.0f; break;
+    case LS_SAW: out = 1.0f - p * 2.0f; break;
+    case LS_SQUARE: out = p < 0.5f ? 1.0f : -1.0f; break;
+    case LS_SH: out = lfo_sh; break;
+    default: {                           /* DRIFT: S&H's values joined smoothly */
+        float t = p * p * (3.0f - 2.0f * p);
+        out = lfo_from + (lfo_to - lfo_from) * t;
+        break;
+    }
+    }
+    lfo_out = out;
+    lfo_view = out;
+    lfo_phase_view = p;
+    if (out < lfo_lo)
+        lfo_lo = out;
+    if (out > lfo_hi)
+        lfo_hi = out;
+}
+
+/* ---- the mod matrix: each slot's source times its amount, summed by destination (in that destination's units) */
+static float mod_src(int src, float press)
+{
+    switch (src) {
+    case MS_LFO: return lfo_out;
+    case MS_MODENV: return fpl_modenv_view;
+    case MS_VEL: return note_vel;
+    case MS_PRESS: return press;
+    case MS_WHEEL: return wheel;
+    case MS_KEY: {
+        float k = nheld ? ((float)held[nheld - 1u].note - 60.0f) / 36.0f : 0.0f;
+        return k < -1.0f ? -1.0f : k > 1.0f ? 1.0f : k;
+    }
+    case MS_RANDOM: return note_rand;
+    default: return 0.0f;
+    }
+}
+
+static const float MOD_RANGE[NMD] = {24.0f, 1.0f, 1.0f, 1.0f, 96.0f, 1.0f, 1.0f, 4.0f};   /* semitones, levels, octaves */
+static volatile float mod_view[NMD];
+static uint8_t wheel_routed;             /* a slot takes the mod wheel: its own vibrato is off */
+
+static void mod_matrix(float *m, float press)
+{
+    uint32_t i;
+    wheel_routed = 0;
+    for (i = 0; i < NMD; i++)
+        m[i] = 0.0f;
+    for (i = 0; i < NSLOT_MOD; i++) {
+        int src = val[PR_M1S + 3 * i], dst = val[PR_M1D + 3 * i];
+        float a = (float)val[PR_M1A + 3 * i] / 63.0f;
+        if (src == MS_WHEEL)
+            wheel_routed = 1;
+        if (src == MS_OFF || dst < 0 || dst >= NMD || a == 0.0f)
+            continue;
+        a *= a < 0.0f ? -a : a;          /* a curve: fine amounts near the middle (vibrato), full at the ends */
+        m[dst] += mod_src(src, press) * a * MOD_RANGE[dst];
+    }
+    for (i = 0; i < NMD; i++)
+        mod_view[i] = m[i];
+}
+
+static void voice_params(uint32_t n)
+{
+    float press = midi_press > key_press ? midi_press : key_press, m[NMD];
     int pd = val[GL_PRESS];
-    float vib = wheel * 0.6f;
+    float vib;
+    mod_matrix(m, press);
+    lfo_block(n, m[MD_LRATE]);
+    vib = wheel_routed ? 0.0f : wheel * 0.6f;
     if (pd == 4 && press * 0.6f > vib)
         vib = press * 0.6f;
     fpl.engine = val[PR_ENGINE];
-    fpl.harmonics = c01((float)val[PR_HARM] / 127.0f);
-    fpl.timbre = c01((float)val[PR_TIMB] / 127.0f + (pd == 1 ? press * 0.5f : 0.0f));
-    fpl.morph = c01((float)val[PR_MORPH] / 127.0f + (pd == 2 ? press * 0.5f : 0.0f));
-    fpl.transpose = (float)val[PR_COARSE] + (float)val[PR_FINE] * 0.01f + (float)(val[GL_TUNE] - 440) * 0.03935f;
+    fpl.harmonics = c01((float)val[PR_HARM] / 127.0f + m[MD_HARM]);
+    fpl.timbre = c01((float)val[PR_TIMB] / 127.0f + (pd == 1 ? press * 0.5f : 0.0f) + m[MD_TIMB]);
+    fpl.morph = c01((float)val[PR_MORPH] / 127.0f + (pd == 2 ? press * 0.5f : 0.0f) + m[MD_MORPH]);
+    fpl.transpose = (float)val[PR_COARSE] + (float)val[PR_FINE] * 0.01f + (float)(val[GL_TUNE] - 440) * 0.03935f +
+                    m[MD_PITCH];
     fpl.vibrato = vib;
     fpl.glide = p_glide(val[PR_GLIDE]);
     fpl.filter_type = val[PR_FTYPE];
-    fpl.cutoff = (float)val[PR_CUTOFF] * (120.0f / 127.0f) + (pd == 3 ? press * 48.0f : 0.0f);
-    fpl.resonance = (float)val[PR_RES] / 127.0f;
+    fpl.cutoff = (float)val[PR_CUTOFF] * (120.0f / 127.0f) + (pd == 3 ? press * 48.0f : 0.0f) + m[MD_CUTOFF];
+    fpl.resonance = c01((float)val[PR_RES] / 127.0f + m[MD_RES]);
+    fpl.level = c01(1.0f + m[MD_LEVEL]);
     fpl.key_track = (float)val[PR_KEYTRK] / 127.0f;
     fpl.fenv_amount = (float)val[PR_FENV] / 64.0f;
     fpl.fvel_amount = (float)val[PR_FVEL] / 127.0f;
@@ -540,7 +678,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     for (at = 0; at < n; at += FPL_BLOCK) {
         uint32_t m = n - at < FPL_BLOCK ? n - at : FPL_BLOCK;
         clock_block(m);
-        voice_params();
+        voice_params(m);
         memset(block, 0, sizeof block);
         fpl_render_add(block);
         for (i = 0; i < m; i++) {
@@ -598,6 +736,7 @@ static struct {
     uint8_t dirty;
     uint8_t redraw;
     uint8_t shift;                       /* SEL held: K1..K4's second row */
+    uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..3) */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -748,6 +887,28 @@ static void param_text(int p, char *b)
         text_cat(b, " HZ");
         break;
     case F_CLOCK: text_cpy(b, CLOCK_NAME[v & 1]); break;
+    case F_LSHAPE: text_cpy(b, LSHAPE_NAME[v % 6]); break;
+    case F_RETRIG: text_cpy(b, RETRIG_NAME[v & 1]); break;
+    case F_MSRC: text_cpy(b, MSRC_NAME[v % NMS]); break;
+    case F_MDST: text_cpy(b, MDST_NAME[v % NMD]); break;
+    case F_LRATE:
+        if (val[PR_LSYNC])
+            text_cpy(b, LDIV_NAME[v * NLDIV / 128]);
+        else {
+            float hz = 0.02f * e2((float)v * (11.0f / 127.0f));
+            if (hz < 10.0f) {
+                int_text((int32_t)hz, b);
+                text_cat(b, ".");
+                int_text((int32_t)(hz * 100.0f + 0.5f) % 100 / 10, t);
+                text_cat(b, t);
+                int_text((int32_t)(hz * 100.0f + 0.5f) % 10, t);
+                text_cat(b, t);
+            } else {
+                int_text((int32_t)(hz + 0.5f), b);
+            }
+            text_cat(b, " HZ");
+        }
+        break;
     default: int_text(v, b); break;
     }
 }
@@ -778,7 +939,10 @@ void app_say(const char *a, const char *b)
 static int knob_param(uint32_t k)        /* the parameter on knob k now (-1: none) */
 {
     const page_t *pg = &PAGE[ui.page];
-    return ui.shift ? pg->s[k] : pg->k[k];
+    int p = ui.shift ? pg->s[k] : pg->k[k];
+    if (ui.page == PG_MATRIX && p >= 0)
+        p += 3 * ui.mslot;               /* the slot's own */
+    return p;
 }
 
 static void say_param(int p)
@@ -956,7 +1120,7 @@ static void input(void)
     if (pressed >> B_GLO & 1u)
         page_button(PG_GLOBAL, PG_MIDI);
     if (pressed >> B_LFO & 1u)
-        app_say("LFO", "COMES IN V0.3");
+        page_button(PG_LFO, PG_MATRIX);
     if ((pressed >> B_ARP & 1u) || (pressed >> B_SEQ & 1u) || (pressed >> B_REC & 1u))
         app_say("PATTERNS", "COME IN V0.4");
     if (pressed >> B_PLAY & 1u) {
@@ -1013,6 +1177,12 @@ static void input(void)
         int_text(tempo, t);
         app_say("TEMPO", t);
     }
+    if (ui.page == PG_MATRIX && !ui.shift && e[EN_K1]) {   /* MATRIX: K1 the slot */
+        char t[4] = {0};
+        ui.mslot = (uint8_t)clamp(ui.mslot + e[EN_K1], 0, NSLOT_MOD - 1);
+        t[0] = (char)('1' + ui.mslot);
+        app_say("SLOT", t);
+    }
     for (k = 0; k < 4u; k++)
         if (e[EN_K1 + k]) {
             int p = knob_param(k);
@@ -1025,7 +1195,8 @@ void app_input_only(void) { input(); }
 
 static void leds(void)
 {
-    static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO, B_SAVE};
+    static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO,
+                                             B_LFO, B_LFO, B_SAVE};
     uint32_t b = 1u << PAGE_BTN[ui.page];
     if (running)
         b |= 1u << B_PLAY;
@@ -1196,6 +1367,70 @@ static void page_list(void)              /* the page's parameters, both rows */
         cv_text(8, 136, &FONT_XS, "SEL HELD: THE SECOND ROW (GREY)", D_DIM);
 }
 
+static float lfo_shape_at(int shape, float p)   /* the screen's: one cycle of the shape (S&H, DRIFT: a pattern) */
+{
+    static const float SH[8] = {0.6f, -0.3f, 0.9f, -0.8f, 0.1f, -0.5f, 0.4f, -0.1f};
+    float x = p < 0.5f ? p * 4.0f - 1.0f : 3.0f - p * 4.0f;
+    switch (shape) {
+    case LS_SINE: return x * (1.5f - 0.5f * x * x);
+    case LS_TRI: return x;
+    case LS_SAW: return 1.0f - p * 2.0f;
+    case LS_SQUARE: return p < 0.5f ? 1.0f : -1.0f;
+    case LS_SH: return SH[(int)(p * 8.0f) & 7];
+    default: {
+        int i = (int)(p * 8.0f) & 7;
+        float t = p * 8.0f - (float)(int)(p * 8.0f);
+        t = t * t * (3.0f - 2.0f * t);
+        return SH[i] + (SH[(i + 1) & 7] - SH[i]) * t;
+    }
+    }
+}
+
+static void page_lfo(void)
+{
+    int32_t i, prev = 0, shape = val[PR_LSHAPE], px = 8 + (int32_t)(lfo_phase_view * 223.0f);
+    char t[24];
+    for (i = 0; i < 224; i++) {          /* one cycle, and where the LFO is in it */
+        int32_t y = 60 - (int32_t)(lfo_shape_at(shape, (float)i / 224.0f) * 44.0f), a = i ? prev : y,
+                lo = a < y ? a : y, hi = a < y ? y : a;
+        cv_rect(8 + i, lo, 1, hi - lo + 1, D_YELLOW);
+        prev = y;
+    }
+    cv_rect(8, 60, 224, 1, D_CELL);
+    cv_rect(px - 2, 58 - (int32_t)(lfo_view * 44.0f), 5, 5, D_RED);
+    text_cpy(t, val[PR_LSYNC] ? "SYNCED TO THE TEMPO" : "FREE RATE");
+    cv_text(8, 112, &FONT_XS, t, D_GRAY);
+    cv_text(8, 130, &FONT_XS, val[PR_LRETRIG] ? "RESTARTS AT EACH NEW NOTE" : "RUNS ON ITS OWN", D_GRAY);
+}
+
+static void page_matrix(void)
+{
+    uint32_t i;
+    for (i = 0; i < NSLOT_MOD; i++) {
+        int32_t y = 4 + (int32_t)i * 30;
+        int s = val[PR_M1S + 3 * i], d = val[PR_M1D + 3 * i], a = val[PR_M1A + 3 * i];
+        uint16_t c = i == ui.mslot ? D_YELLOW : s == MS_OFF ? D_DIM : C_WHITE;
+        char t[8];
+        if (i == ui.mslot)
+            cv_rect(0, y - 2, 4, 26, D_ORANGE);
+        t[0] = (char)('1' + i);
+        t[1] = 0;
+        cv_text(8, y, &FONT_B, t, c);
+        cv_text(26, y + 2, &FONT_XS, MSRC_NAME[s % NMS], c);
+        cv_text(96, y + 2, &FONT_XS, ">", D_GRAY);
+        cv_text(108, y + 2, &FONT_XS, MDST_NAME[d % NMD], c);
+        signed_text(a, t);
+        cv_text(232 - text_w(&FONT_XS, t), y + 2, &FONT_XS, t, c);
+        /* the amount: a bar from the middle */
+        cv_rect(26, y + 19, 206, 3, D_CELL);
+        if (a > 0)
+            cv_rect(129, y + 19, a * 103 / 63, 3, s == MS_OFF ? D_DIM : D_ORANGE);
+        else if (a < 0)
+            cv_rect(129 + a * 103 / 63, y + 19, -a * 103 / 63, 3, s == MS_OFF ? D_DIM : D_ORANGE);
+    }
+    cv_text(8, 128, &FONT_XS, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
+}
+
 static void page_save(void)
 {
     char t[24], n[NAME_LEN + 2];
@@ -1236,6 +1471,12 @@ static uint32_t mid_sig(void)
         h = sig_mix(h, &lv, sizeof lv);
         h = sig_mix(h, &n, sizeof n);
         h = sig_mix(h, &octave, 1);
+    } else if (ui.page == PG_LFO) {
+        int32_t lv = (int32_t)(lfo_view * 40.0f), lp = (int32_t)(lfo_phase_view * 100.0f);
+        h = sig_mix(h, &lv, sizeof lv);
+        h = sig_mix(h, &lp, sizeof lp);
+    } else if (ui.page == PG_MATRIX) {
+        h = sig_mix(h, &ui.mslot, 1);
     } else if (ui.page == PG_SAVE) {
         h = sig_mix(h, ed_name, sizeof ed_name);
         h = sig_mix(h, &ui.target, 1);
@@ -1253,6 +1494,8 @@ static void middle(void)
     case PG_MOD: page_env(PR_MA, PR_MD, PR_MS, PR_MR, 0); break;
     case PG_FILTER: page_filter(); break;
     case PG_SAVE: page_save(); break;
+    case PG_LFO: page_lfo(); break;
+    case PG_MATRIX: page_matrix(); break;
     default: page_list(); break;
     }
     cv_blit(0, MID_Y);
@@ -1273,6 +1516,14 @@ static void lower(int msg)
                 cv_rect(x + 2, 2, 56, 2, D_YELLOW);
                 cv_text(x + 4, 6, &FONT_XS, L[k], D_GRAY);
             }
+            continue;
+        }
+        if (ui.page == PG_MATRIX && k == 0u && !ui.shift) {
+            t[0] = (char)('1' + ui.mslot);
+            t[1] = 0;
+            cv_rect(x + 2, 2, 56, 2, D_YELLOW);
+            cv_text(x + 4, 6, &FONT_XS, "SLOT", D_GRAY);
+            cv_text(x + 4, 19, &FONT_B, t, D_YELLOW);
             continue;
         }
         if (p < 0) {
@@ -1306,7 +1557,8 @@ static void draw(void)
     s[0] = sig_mix(sig_mix(2166136261u, &bpm, sizeof bpm), ed_name, sizeof ed_name) ^
            (ui.page | (uint32_t)running << 4 | (uint32_t)ext_on << 5 | (uint32_t)ui.dirty << 6 | (uint32_t)slot << 8);
     s[1] = mid_sig();
-    s[2] = sig_mix(sig_mix(2166136261u ^ (uint32_t)msg ^ (uint32_t)ui.shift << 1 ^ (uint32_t)ui.page << 2, v, sizeof v),
+    s[2] = sig_mix(sig_mix(2166136261u ^ (uint32_t)msg ^ (uint32_t)ui.shift << 1 ^ (uint32_t)ui.page << 2 ^
+                               (uint32_t)ui.mslot << 8, v, sizeof v),
                    ui.msg, msg ? sizeof ui.msg : 0);
     if (ui.redraw || s[0] != ui.sig[0])
         header();
@@ -1379,6 +1631,18 @@ int app_expect(const char *what, int *got)
         *got = (int)(fpl_note_view + (fpl_note_view < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "env"))       /* the amp envelope, 0..1000 */
         *got = (int)(fpl_env_view * 1000.0f);
+    else if (!strcmp(what, "lfo_hz"))      /* the LFO's rate, Hz x 100 */
+        *got = (int)(lfo_hz_view * 100.0f + 0.5f);
+    else if (!strcmp(what, "lfo_phase"))   /* 0..1000 */
+        *got = (int)(lfo_phase_view * 1000.0f);
+    else if (!strcmp(what, "lfo_span"))    /* how far it has swung since the last check, x 1000 (then reset) */
+        *got = (int)((lfo_hi - lfo_lo) * 1000.0f), lfo_lo = 1.0f, lfo_hi = -1.0f;
+    else if (!strcmp(what, "mod_pitch"))   /* the matrix's pitch offset, semitones x 100 */
+        *got = (int)(mod_view[MD_PITCH] * 100.0f + (mod_view[MD_PITCH] < 0.0f ? -0.5f : 0.5f));
+    else if (!strcmp(what, "mod_cutoff"))
+        *got = (int)(mod_view[MD_CUTOFF] * 100.0f + (mod_view[MD_CUTOFF] < 0.0f ? -0.5f : 0.5f));
+    else if (!strcmp(what, "mslot"))
+        *got = ui.mslot + 1;
     else if (!strcmp(what, "cpu_peak"))
         *got = cpu_peak;
     else if (!strcmp(what, "vel"))

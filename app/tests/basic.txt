@@ -124,7 +124,7 @@ turn K3 4
 wait 30
 press SAVE
 wait 700
-expect page 9
+expect page 11
 release SAVE
 turn PRESET 4
 turn K2 1

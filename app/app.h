@@ -12,10 +12,10 @@
 
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 
-/* the store: the app's settings, the panel calibration (the platform's), and the presets (two banks of 64: each is
- * 64 records of 60 bytes, PLAT_STORE_MAX), and their flash offsets */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BANK0, OBJ_BANK1, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD8000u, 0xDA000u}
+/* the store: the app's settings, the panel calibration (the platform's), and the presets (three banks: 48, 48 and
+ * 32 records of 80 bytes; 48 make PLAT_STORE_MAX), and their flash offsets */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BANK0, OBJ_BANK1, OBJ_BANK2, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD8000u, 0xDA000u, 0xD6000u}
 
 /* the contract: the platform calls these */
 void app_init(void);                     /* boot: the engine, then the saved settings (or defaults) */
