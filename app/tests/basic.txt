@@ -94,6 +94,9 @@ wait 100
 expect page 4
 tap FX
 wait 100
+expect page 15
+tap FX
+wait 100
 expect page 5
 tap FX
 wait 100
@@ -137,7 +140,7 @@ turn K3 4
 wait 30
 press SAVE
 wait 700
-expect page 15
+expect page 16
 release SAVE
 turn PRESET 4
 turn K2 1

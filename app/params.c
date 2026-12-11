@@ -20,6 +20,8 @@ enum {
     PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD,
     /* v0.4: matrix slots 5..8 */
     PR_M5S, PR_M5D, PR_M5A, PR_M6S, PR_M6D, PR_M6A, PR_M7S, PR_M7D, PR_M7A, PR_M8S, PR_M8D, PR_M8A,
+    /* v0.4: the insert effect, before the delay and the reverb */
+    PR_XTYPE, PR_XA, PR_XB, PR_XMIX,
     NPR,
     /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
     GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
@@ -33,13 +35,13 @@ enum {
     NPARAM
 };
 #define NGL (GL_END - NPR)
-#define PRESET_BYTES 80u                 /* room in the record: NPR may grow to this (v0.4: 65 of 80) */
+#define PRESET_BYTES 80u                 /* room in the record: NPR may grow to this (v0.4: 69 of 80) */
 _Static_assert(NPR <= PRESET_BYTES, "a preset record holds PRESET_BYTES parameters");
 
 /* how a value reads on the screen (param_text) */
 enum { F_NUM, F_SIGNED, F_ENGINE, F_SEMI, F_CENT, F_TIME, F_GLIDE, F_VMODE, F_FTYPE, F_HZ, F_PCT, F_AMODE, F_RDECAY,
        F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST, F_CMODE,
-       F_ARPMODE, F_SDIV, F_PCT100, F_ROOT, F_SCALE };
+       F_ARPMODE, F_SDIV, F_PCT100, F_ROOT, F_SCALE, F_XTYPE, F_XA, F_XB };
 
 /* the mod matrix: 8 slots of source, destination and amount (1..4, then 5..8 further on in the table) */
 #define NSLOT_MOD 8
@@ -57,6 +59,7 @@ static const struct { int8_t p; const char *name; } MODP[] = {
     {PR_MR, "MOD REL"},     {PR_CRISE, "CYC RISE"},  {PR_CFALL, "CYC FALL"},  {PR_CHOLD, "CYC HOLD"},
     {PR_RMIX, "REV MIX"},   {PR_RSIZE, "REV SIZE"},  {PR_RDECAY, "REV DEC"},  {PR_RTONE, "REV TONE"},
     {PR_DMIX, "DLY MIX"},   {PR_DTIME, "DLY TIME"},  {PR_DFB, "DLY FB"},
+    {PR_XA, "FX A"},        {PR_XB, "FX B"},         {PR_XMIX, "FX MIX"},   /* (v0.4: only ever added at the end) */
 };
 #define NMODP ((int)(sizeof MODP / sizeof MODP[0]))
 #define NMDST (NMD + NMODP)
@@ -135,6 +138,10 @@ static const param_t PARAM[NPARAM] = {
     [PR_M8S] = {"SOURCE", "m8s", 0, NMS - 1, 0, F_MSRC, 0},
     [PR_M8D] = {"DEST", "m8d", 0, NMDST - 1, 0, F_MDST, 0},
     [PR_M8A] = {"AMOUNT", "m8a", -63, 63, 0, F_SIGNED, 105},
+    [PR_XTYPE] = {"TYPE", "xtype", 0, 5, 0, F_XTYPE, 0},
+    [PR_XA] = {"A", "xa", 0, 127, 50, F_XA, 94},      /* (labels by type: XLABEL) */
+    [PR_XB] = {"B", "xb", 0, 127, 64, F_XB, 95},
+    [PR_XMIX] = {"MIX", "xmix", 0, 127, 64, F_PCT, 93},
     [GL_CH] = {"MIDI CH", "ch", 0, 16, 0, F_CH, 0},
     [GL_PRESS] = {"PRESSURE", "press", 0, 4, 1, F_PRESS, 0},
     [GL_VCURVE] = {"VEL CRV", "vcurve", 0, 2, 1, F_CURVE, 0},
@@ -191,6 +198,16 @@ static const char *const LSHAPE_NAME[6] = {"SINE", "TRI", "SAW", "SQUARE", "S&H"
 static const char *const RETRIG_NAME[2] = {"FREE", "KEY"};
 enum { CM_ENV, CM_LOOP, CM_RUN };
 static const char *const CMODE_NAME[3] = {"ENV", "LOOP", "RUN"};
+/* the insert's types (fpl_audio.h FPL_INS_*), what A and B are for each, and a line about it */
+static const char *const XTYPE_NAME[6] = {"OFF", "CHORUS", "PHASER", "FLANGER", "DRIVE", "CRUSH"};
+static const char *const XLABEL[6][2] = {{"A", "B"},          {"RATE", "DEPTH"}, {"RATE", "FEEDBACK"},
+                                          {"RATE", "FEEDBACK"}, {"DRIVE", "TONE"}, {"BITS", "RATE"}};
+static const char *const XABOUT[6] = {"OFF: THE VOICE STRAIGHT TO THE DELAY",
+                                      "TWO VOICES SWEEPING, WIDE",
+                                      "FOUR ALL-PASS STAGES A SIDE, SWEPT",
+                                      "A SHORT ECHO SWEPT, FED BACK",
+                                      "A SOFT CLIP, THEN A TONE FILTER",
+                                      "FEWER BITS, A LOWER SAMPLE RATE"};
 /* the LFO's synced rates: one cycle in quarter notes */
 #define NLDIV 12
 static const char *const LDIV_NAME[NLDIV] = {"8 BARS", "4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/4T", "1/8", "1/8T",
@@ -206,7 +223,7 @@ static const float DIV_Q[NDIV] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375
 
 /* ------------------------------------------------------------------ pages --- */
 enum { PG_HOME, PG_OSC, PG_FILTER, PG_AMP, PG_MOD, PG_REVERB, PG_DELAY, PG_GLOBAL, PG_MIDI, PG_LFO, PG_MATRIX, PG_CYC,
-       PG_ARP, PG_SEQ, PG_GEN, PG_SAVE, NPAGES };
+       PG_ARP, PG_SEQ, PG_GEN, PG_EFFECT, PG_SAVE, NPAGES };
 typedef struct {
     const char *name;
     int8_t k[4], s[4];                   /* the parameters on K1..K4, and with SEL held (-1: none) */
@@ -228,6 +245,7 @@ static const page_t PAGE[NPAGES] = {
     [PG_ARP] = {"ARP", {PL_AMODE, PL_AOCT, PL_ARATE, PL_AGATE}, {PL_AHOLD, PL_ASWING, -1, -1}},
     [PG_SEQ] = {"SEQUENCER", {PL_SLEN, PL_SRATE, PL_SSWING, PL_SGATE}, {PL_SPAT, PL_STRANS, -1, -1}},
     [PG_GEN] = {"GENERATE", {PL_GROOT, PL_GSCALE, PL_GDENS, PL_GSEED}, {PL_GSPREAD, PL_GSLIDE, PL_GACC, PL_GOCT}},
+    [PG_EFFECT] = {"EFFECT", {PR_XTYPE, PR_XA, PR_XB, PR_XMIX}, {-1, -1, -1, -1}},
     [PG_SAVE] = {"SAVE", {-1, -1, -1, -1}, {-1, -1, -1, -1}},
 };
 
@@ -246,7 +264,8 @@ static const factory_t FACTORY[] = {
                      {PR_FENV, 40}, {PR_MD, 50}, {PR_AS, 90}, {PR_AR, 30}, {PR_GLIDE, 40}, {PR_VMODE, 1},
                      {PR_RMIX, 5}, {-1, 0}}},
     {"FOLD LEAD", {{PR_ENGINE, 1}, {PR_HARM, 60}, {PR_TIMB, 80}, {PR_MORPH, 40}, {PR_GLIDE, 30}, {PR_VMODE, 1},
-                   {PR_CUTOFF, 100}, {PR_DMIX, 35}, {PR_DTIME, 60}, {-1, 0}}},
+                   {PR_CUTOFF, 100}, {PR_DMIX, 35}, {PR_DTIME, 60}, {PR_XTYPE, 4}, {PR_XA, 55}, {PR_XB, 70},
+                   {PR_XMIX, 90}, {-1, 0}}},
     {"FM BELL", {{PR_ENGINE, 2}, {PR_HARM, 90}, {PR_TIMB, 70}, {PR_MORPH, 20}, {PR_AD, 95}, {PR_AS, 0},
                  {PR_AR, 95}, {PR_RMIX, 50}, {PR_RSIZE, 110}, {-1, 0}}},
     {"GRAIN CHOIR", {{PR_ENGINE, 3}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 80}, {PR_AA, 70}, {PR_AR, 90},
@@ -258,7 +277,8 @@ static const factory_t FACTORY[] = {
                {PR_M2D, MD_LEVEL}, {PR_M2A, 14}, {PR_RMIX, 30}, {PR_RSIZE, 70}, {-1, 0}}},
     {"WAVE SWEEP", {{PR_ENGINE, 5}, {PR_HARM, 60}, {PR_TIMB, 20}, {PR_MORPH, 50}, {PR_CUTOFF, 70}, {PR_RES, 50},
                     {PR_FENV, 40}, {PR_MA, 80}, {PR_MD, 100}, {PR_MS, 40}, {PR_AA, 40}, {PR_LRATE, 30},
-                    {PR_M1S, MS_LFO}, {PR_M1D, MD_MORPH}, {PR_M1A, 40}, {-1, 0}}},
+                    {PR_M1S, MS_LFO}, {PR_M1D, MD_MORPH}, {PR_M1A, 40}, {PR_XTYPE, 2}, {PR_XA, 30}, {PR_XB, 80},
+                    {PR_XMIX, 100}, {-1, 0}}},
     {"CHORD STAB", {{PR_ENGINE, 6}, {PR_HARM, 40}, {PR_TIMB, 70}, {PR_AD, 55}, {PR_AS, 0}, {PR_AR, 50},
                     {PR_DMIX, 40}, {PR_DTIME, 70}, {PR_RMIX, 35}, {-1, 0}}},
     {"VOWELS", {{PR_ENGINE, 7}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 30}, {PR_GLIDE, 25}, {PR_VMODE, 1},
@@ -266,7 +286,8 @@ static const factory_t FACTORY[] = {
                 {PR_M1A, 35}, {-1, 0}}},
     {"SWARM PAD", {{PR_ENGINE, 8}, {PR_HARM, 80}, {PR_TIMB, 50}, {PR_MORPH, 60}, {PR_CUTOFF, 90}, {PR_AA, 85},
                    {PR_AR, 100}, {PR_RMIX, 80}, {PR_RSIZE, 120}, {PR_RDECAY, 105}, {PR_LSHAPE, LS_TRI},
-                   {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 30}, {-1, 0}}},
+                   {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 30}, {PR_XTYPE, 1},
+                   {PR_XA, 35}, {PR_XB, 90}, {PR_XMIX, 90}, {-1, 0}}},
     {"WIND", {{PR_ENGINE, 9}, {PR_HARM, 70}, {PR_TIMB, 60}, {PR_MORPH, 90}, {PR_AA, 80}, {PR_AR, 100},
               {PR_RMIX, 60}, {-1, 0}}},
     /* drops for as long as a key is held: PARTICLES' impacts, sparse (TIMBRE: about 25 a second) and ringing
@@ -284,7 +305,7 @@ static const factory_t FACTORY[] = {
     {"TERRAIN", {{PR_ENGINE, 14}, {PR_HARM, 60}, {PR_TIMB, 40}, {PR_MORPH, 70}, {PR_CUTOFF, 95}, {PR_RES, 40},
                  {PR_FENV, 20}, {PR_RMIX, 40}, {-1, 0}}},
     {"CHIP ARP", {{PR_ENGINE, 15}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 40}, {PR_AR, 20}, {PR_DMIX, 30},
-                  {PR_DTIME, 55}, {-1, 0}}},
+                  {PR_DTIME, 55}, {PR_XTYPE, 5}, {PR_XA, 75}, {PR_XB, 45}, {PR_XMIX, 110}, {-1, 0}}},
     /* dubstep: the LFO synced at 1/16 (8 Hz at 120 BPM), restarted by each note, sweeping a resonant filter deep */
     {"WOBBLE", {{PR_ENGINE, 0}, {PR_HARM, 30}, {PR_TIMB, 90}, {PR_COARSE, -12}, {PR_CUTOFF, 40}, {PR_RES, 85},
                 {PR_LSYNC, 1}, {PR_LRATE, 100}, {PR_LRETRIG, 1}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 55},

@@ -736,6 +736,10 @@ static void voice_params(uint32_t n)
     fpl_fx.del_mix = pv(PR_DMIX) / 127.0f;
     fpl_fx.del_feedback = pv(PR_DFB) * (0.95f / 127.0f);
     fpl_fx.del_seconds = delay_seconds();
+    fpl_fx.ins_a = pv(PR_XA) / 127.0f;
+    fpl_fx.ins_b = pv(PR_XB) / 127.0f;
+    fpl_fx.ins_mix = pv(PR_XMIX) / 127.0f;
+    fpl_fx.ins_type = val[PR_XTYPE];
 #ifdef PLAT_HOST
     {
         uint32_t i;
@@ -991,6 +995,48 @@ static void param_text(int p, char *b)
         break;
     case F_PRESS: text_cpy(b, PRESS_NAME[v % 5]); break;
     case F_ARPMODE: text_cpy(b, ARPMODE_NAME[v % 5]); break;
+    case F_XTYPE: text_cpy(b, XTYPE_NAME[v % 6]); break;
+    case F_XA:
+    case F_XB: {
+        int x = val[PR_XTYPE], isa = PARAM[p].fmt == F_XA;
+        float f = (float)v / 127.0f;
+        if ((x >= 1 && x <= 3 && isa)) {   /* the sweep's rate, Hz */
+            float hz = 0.05f * e2(f * 7.0f);
+            int_text((int32_t)hz, b);
+            text_cat(b, ".");
+            int_text((int32_t)(hz * 100.0f + 0.5f) % 100 / 10, t);
+            text_cat(b, t);
+            int_text((int32_t)(hz * 100.0f + 0.5f) % 10, t);
+            text_cat(b, t);
+            text_cat(b, " HZ");
+        } else if (x == 4 && isa) {      /* drive, dB */
+            text_cpy(b, "+");
+            int_text((int32_t)(f * 30.1f + 0.5f), t);
+            text_cat(b, t);
+            text_cat(b, " DB");
+        } else if (x == 4) {             /* tone */
+            float hz = 800.0f * e2(f * 4.0f);
+            int_text((int32_t)(hz / 1000.0f), b);
+            text_cat(b, ".");
+            int_text((int32_t)(hz / 100.0f) % 10, t);
+            text_cat(b, t);
+            text_cat(b, "K");
+        } else if (x == 5 && isa) {      /* bits */
+            int_text((int32_t)(16.0f - f * 14.0f + 0.5f), b);
+            text_cat(b, " BITS");
+        } else if (x == 5) {             /* the rate held */
+            float k = 44.1f / (1.0f + f * f * 31.0f);
+            int_text((int32_t)k, b);
+            text_cat(b, ".");
+            int_text((int32_t)(k * 10.0f) % 10, t);
+            text_cat(b, t);
+            text_cat(b, "K");
+        } else {
+            int_text((v * 100 + 63) / 127, b);
+            text_cat(b, "%");
+        }
+        break;
+    }
     case F_SDIV: text_cpy(b, SDIV_NAME[v % NSDIV]); break;
     case F_PCT100:
         int_text(v, b);
@@ -1054,6 +1100,13 @@ void app_say(const char *a, const char *b)
     }
 }
 
+static const char *plabel(int p)         /* a parameter's label (the insert's A and B: by its type) */
+{
+    if (p == PR_XA || p == PR_XB)
+        return XLABEL[val[PR_XTYPE] % 6][p == PR_XB];
+    return PARAM[p].label;
+}
+
 static int knob_param(uint32_t k)        /* the parameter on knob k now (-1: none) */
 {
     const page_t *pg = &PAGE[ui.page];
@@ -1067,7 +1120,7 @@ static void say_param(int p)
 {
     char t[16];
     param_text(p, t);
-    app_say(PARAM[p].label, t);
+    app_say(plabel(p), t);
 }
 
 /* a screen reader that has just started listening (or asks) hears the page */
@@ -1092,7 +1145,7 @@ static void speak(void)
                 continue;
             param_text(p, v);
             text_cat(t, ". ");
-            text_cat(t, PARAM[p].label);
+            text_cat(t, plabel(p));
             text_cat(t, " ");
             text_cat(t, v);
         }
@@ -1342,7 +1395,7 @@ static void input(void)
     if (pressed >> B_ENV & 1u)
         page_button3(PG_AMP, PG_MOD, PG_CYC);
     if (pressed >> B_FX & 1u)
-        page_button(PG_REVERB, PG_DELAY);
+        page_button3(PG_EFFECT, PG_REVERB, PG_DELAY);
     if (pressed >> B_GLO & 1u)
         page_button(PG_GLOBAL, PG_MIDI);
     if (pressed >> B_LFO & 1u)
@@ -1472,7 +1525,7 @@ void app_input_only(void) { input(); }
 static void leds(void)
 {
     static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO,
-                                             B_LFO, B_LFO, B_ENV, B_ARP, B_SEQ, B_SEQ, B_SAVE};
+                                             B_LFO, B_LFO, B_ENV, B_ARP, B_SEQ, B_SEQ, B_FX, B_SAVE};
     uint32_t b = 1u << PAGE_BTN[ui.page];
     float beat = tick_view * (1.0f / 24.0f);
     if (running && beat - (float)(int32_t)beat < 0.5f)   /* PLAY: the beat */
@@ -1627,7 +1680,7 @@ static void page_list(void)              /* the page's parameters, both rows */
         if (i >= 4u)
             shift_row = 1;
         param_text(p, t);
-        cv_text(8, y, &FONT_XS, PARAM[p].label, i < 4u ? D_INK : D_GRAY);
+        cv_text(8, y, &FONT_XS, plabel(p), i < 4u ? D_INK : D_GRAY);
         cv_text(84, y, &FONT_XS, t, i < 4u ? D_ACC : D_ACC2);
         bar(150, y + 4, 82, 5, val[p], PARAM[p].lo, PARAM[p].hi, i < 4u ? D_ACC : D_ACC2);
         y += 18;
@@ -1644,7 +1697,10 @@ static void page_list(void)              /* the page's parameters, both rows */
         cv_text(8, 100, &FONT_XS, t, cpu_peak >= 80u ? D_ALERT : D_GRAY);
         cv_text(8, 136, &FONT_XS, "KEPT WHEN YOU LEAVE THESE PAGES", D_DIM);
     }
-    else if (shift_row)
+    else if (ui.page == PG_EFFECT) {
+        cv_text(8, 100, &FONT_XS, XABOUT[val[PR_XTYPE] % 6], D_GRAY);
+        cv_text(8, 136, &FONT_XS, "BEFORE THE DELAY AND THE REVERB", D_DIM);
+    } else if (shift_row)
         cv_text(8, 136, &FONT_XS, "SEL HELD: THE SECOND ROW (GREY)", D_DIM);
 }
 
@@ -2010,7 +2066,7 @@ static void lower(int msg)
         }
         param_text(p, t);
         cv_rect(x + 2, 2, 56, 2, c);
-        cv_text(x + 4, 6, &FONT_T, PARAM[p].label, D_GRAY);
+        cv_text(x + 4, 6, &FONT_T, plabel(p), D_GRAY);
         cv_text(x + 4, 19, text_w(&FONT_B, t) > 54 ? &FONT_T : &FONT_B, t, c);
     }
     if (msg) {
@@ -2034,6 +2090,7 @@ static void section_colours(void)
     case PG_LFO:
     case PG_MATRIX:
     case PG_CYC: acc1 = RGB(52, 210, 240), acc2 = RGB(30, 136, 166); break;                 /* modulation: cyan */
+    case PG_EFFECT:
     case PG_REVERB:
     case PG_DELAY: acc1 = RGB(185, 140, 255), acc2 = RGB(120, 88, 176); break;              /* effects: violet */
     case PG_ARP:

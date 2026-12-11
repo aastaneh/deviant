@@ -39,7 +39,7 @@ Each button opens its section's first page; press it again for the second.
 | **HOME** | HOME |
 | **EDIT** | OSCILLATOR, then FILTER |
 | **ENV** | AMP ENV, MOD ENV, then CYC ENV |
-| **FX** | REVERB, then DELAY |
+| **FX** | EFFECT, REVERB, then DELAY |
 | **GLO** | GLOBAL, then MIDI |
 | **LFO** | LFO, then MATRIX |
 | **ARP** (held) | ARP |
@@ -104,6 +104,25 @@ A cycling envelope, after the MicroFreak's: it rises to the top, holds there, an
 The page draws its shape and shows where it is. Like the LFO, it does nothing until a MATRIX slot uses it (source
 CYC ENV).
 
+### EFFECT
+
+![The EFFECT page](img/screen-effect.png)
+
+One effect between the voice and the delay, kept with the preset. K1 picks it; K2 and K3 are its two controls (their
+names change with it); K4 is the mix.
+
+| TYPE | K2 | K3 | |
+|---|---|---|---|
+| OFF | | | The voice straight to the delay |
+| CHORUS | Rate, 0.05–6.4 Hz | Depth | Two voices sweeping a quarter cycle apart, left and right: wide |
+| PHASER | Rate | Feedback | Four all-pass stages a side, swept from 200 Hz to 3.2 kHz |
+| FLANGER | Rate | Feedback | A short echo (0.2–5 ms) swept, fed back |
+| DRIVE | Drive, 0–30 dB | Tone, 800 Hz–12.8 kHz | A soft clip, then a low pass; its level kept about the same as you drive it |
+| CRUSH | Bits, 16 to 2 | Rate, 44.1 kHz down to 1.4 kHz | Fewer bits, and the sample rate held down |
+
+Up to half way, MIX adds the effect to the voice; past it, the effect takes over (DRIVE and CRUSH: all effect at the
+top). FOLD LEAD, WAVE SWEEP, SWARM PAD and CHIP ARP show them off.
+
 ### REVERB
 
 MIX, SIZE, DECAY and TONE. DECAY at its top reads FRZ: the reverb freezes and holds what is in it.
@@ -154,7 +173,7 @@ column, **ASN**, holds every assignable destination (below).
 | RESO | The whole range |
 | LEVEL | Down to silence (a tremolo with the LFO) |
 | LFO RATE | ±4 octaves |
-| **Assignable:** GLIDE, FINE, KEY TRK, ENV AMT, VEL>CUT, AMP ATK/DEC/SUS/REL, MOD ATK/DEC/SUS/REL, CYC RISE/FALL/HOLD, REV MIX/SIZE/DEC/TONE, DLY MIX/TIME/FB | The parameter's whole range, from where it is set |
+| **Assignable:** GLIDE, FINE, KEY TRK, ENV AMT, VEL>CUT, AMP ATK/DEC/SUS/REL, MOD ATK/DEC/SUS/REL, CYC RISE/FALL/HOLD, REV MIX/SIZE/DEC/TONE, DLY MIX/TIME/FB, FX A, FX B, FX MIX | The parameter's whole range, from where it is set |
 
 Turning DEST past LFO RATE goes on through the assignable destinations. A page still shows a parameter's own value;
 the matrix moves the sound from there.
@@ -275,6 +294,7 @@ it clock by clock; Stop stops it, Continue goes on from where it was.
 | 20 | Coarse | 77 | Filter env amount |
 | 21 | Fine | 78 | Key tracking |
 | 71 | Resonance | 91 / 92 | Reverb mix / delay mix |
+| 93 | Effect mix | 94 / 95 | Effect controls A / B |
 | 22 | LFO rate | 23 | LFO shape |
 | 24–27 | Matrix amounts, slots 1–4 | 28 / 29 | Cycling envelope rise / fall |
 | 102–105 | Matrix amounts, slots 5–8 | | |

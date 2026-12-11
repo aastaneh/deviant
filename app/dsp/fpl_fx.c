@@ -13,7 +13,7 @@ enum { LINES = 8, LINE = 2048, DIFF = 4, DIFF_LEN = 512, DLY = 32768, N = FM1_BL
 #define STORE 8192.0f
 #define LOAD (1.0f / 8192.0f)
 
-struct fpl_fx_shared fpl_fx = {0.3f, 0.7f, 0.6f, 0.35f, 0.2f, 0.45f, 0.375f};
+struct fpl_fx_shared fpl_fx = {0.3f, 0.7f, 0.6f, 0.35f, 0.2f, 0.45f, 0.375f, 0, 0.5f, 0.5f, 0.0f};
 static FPL_BIG int16_t line[LINES][LINE], diff[DIFF][DIFF_LEN], dly[2][DLY];
 static float line_lp[LINES], mod_phase[LINES], dly_lp[2];
 static unsigned line_pos, diff_pos, dly_pos, toggle;
@@ -56,7 +56,106 @@ AH float tap(const int16_t *b, unsigned mask, unsigned pos, float delay)
     return (a + (c - a) * f) * LOAD;
 }
 
-AC void fpl_fx_run(const float *x, float *out_l, float *out_r)
+/* ------------------------------------------------------------------ the insert (Deviant) --- */
+/* Full rate, mono in, stereo out, before the delay and the reverb. CHORUS: two taps of a 7-23 ms line swept a quarter
+ * cycle apart (A rate, B depth). FLANGER: a 0.2-5.2 ms tap swept, fed back (A rate, B feedback), the right a quarter
+ * cycle on. PHASER: four all-pass stages a side swept 200 Hz-3.2 kHz, fed back (A rate, B feedback). DRIVE: a soft
+ * clip, 0-30 dB into it, then a tone low pass 800 Hz-12.8 kHz (A drive, B tone). CRUSH: 16 bits down to 2, the
+ * rate held down to 1/32 (A bits, B rate). MIX: the wet part (the dry stays at its level up to half way). */
+#define INS_LEN 2048u
+static FPL_BIG int16_t ins_line[INS_LEN];
+static unsigned ins_pos;
+static float ins_ph, ins_ap[2][4], ins_fbk[2], ins_lp, ins_hold, ins_held;
+
+AH float psin(float p)                   /* a sweep shaped like a sine, -1..1, p a cycle (its phase: -cos) */
+{
+    p -= (float)(int)p;
+    float x = p < 0.5f ? p * 4.0f - 1.0f : 3.0f - p * 4.0f;   /* triangle, -1..1, as a cosine's phase */
+    x = x * (1.5f - 0.5f * x * x);                             /* towards a sine */
+    return x;
+}
+
+AC void fpl_insert_run(const float *x, float *out_l, float *out_r)
+{
+    int type = fpl_fx.ins_type;
+    float a = clampf(fpl_fx.ins_a, 0.0f, 1.0f), b = clampf(fpl_fx.ins_b, 0.0f, 1.0f);
+    float mix = clampf(fpl_fx.ins_mix, 0.0f, 1.0f), norm = 1.0f / (1.0f + 0.5f * mix);
+    if (type <= FPL_INS_OFF || type >= FPL_INS_TYPES || mix <= 0.0f) {
+        for (unsigned n = 0; n < N; ++n)
+            out_l[n] = out_r[n] = x[n];
+        return;
+    }
+    if (type == FPL_INS_DRIVE) {
+        float g = fexp2(a * 5.0f), comp = 0.25f / soft(0.25f * g);   /* a level of 0.25 comes out as it went in */
+        float fc = 800.0f * fexp2(b * 4.0f) * 6.2831853f / 44100.0f, c = fc / (1.0f + fc);
+        for (unsigned n = 0; n < N; ++n) {
+            ins_lp += (soft(x[n] * g) * comp - ins_lp) * c;
+            out_l[n] = out_r[n] = x[n] + (ins_lp - x[n]) * mix;
+        }
+        return;
+    }
+    if (type == FPL_INS_CRUSH) {
+        float q = fexp2(15.0f - a * 14.0f), step = 1.0f + b * b * 31.0f;
+        for (unsigned n = 0; n < N; ++n) {
+            ins_hold += 1.0f;
+            if (ins_hold >= step) {
+                ins_hold -= step;
+                float v = x[n] * q;
+                ins_held = (float)(int)(v < 0.0f ? v - 0.5f : v + 0.5f) / q;
+            }
+            out_l[n] = out_r[n] = x[n] + (ins_held - x[n]) * mix;
+        }
+        return;
+    }
+    /* the swept ones: the LFO once a block, its sweep across the block */
+    float hz = 0.05f * fexp2(a * 7.0f), ph0 = ins_ph;
+    ins_ph += hz * (float)N / 44100.0f;
+    if (ins_ph >= 1.0f) ins_ph -= 1.0f;
+    float sl0 = psin(ph0), sr0 = psin(ph0 + 0.25f), sl1 = psin(ins_ph), sr1 = psin(ins_ph + 0.25f);
+    if (type == FPL_INS_PHASER) {
+        float fb = b * 0.85f;
+        float g[2][2];
+        for (unsigned c = 0; c < 2; ++c)
+            for (unsigned e = 0; e < 2; ++e) {
+                float s = c ? (e ? sr1 : sr0) : (e ? sl1 : sl0);
+                float w = 3.14159265f * 200.0f * fexp2((s + 1.0f) * 2.0f) / 44100.0f, t = w + w * w * w * (1.0f / 3.0f);
+                g[c][e] = (1.0f - t) / (1.0f + t);
+            }
+        for (unsigned n = 0; n < N; ++n) {
+            float k = (float)n * (1.0f / (float)N), o[2];
+            for (unsigned c = 0; c < 2; ++c) {
+                float gc = g[c][0] + (g[c][1] - g[c][0]) * k, y = x[n] + ins_fbk[c] * fb;
+                for (unsigned st = 0; st < 4; ++st) {   /* first-order all-pass: y = -g x + s, s = x + g y */
+                    float out = -gc * y + ins_ap[c][st];
+                    ins_ap[c][st] = y + gc * out;
+                    y = out;
+                }
+                ins_fbk[c] = y;
+                o[c] = (x[n] + y * mix) * norm;
+            }
+            out_l[n] = o[0];
+            out_r[n] = o[1];
+        }
+        return;
+    }
+    {
+        int flanger = type == FPL_INS_FLANGER;
+        float base = flanger ? 0.0027f * 44100.0f : 0.015f * 44100.0f;
+        float depth = flanger ? 0.0025f * 44100.0f : (0.001f + b * 0.007f) * 44100.0f, fb = flanger ? b * 0.9f : 0.0f;
+        for (unsigned n = 0; n < N; ++n) {
+            float k = (float)n * (1.0f / (float)N);
+            float dl = base + depth * (sl0 + (sl1 - sl0) * k), dr = base + depth * (sr0 + (sr1 - sr0) * k);
+            float tl = tap(ins_line, INS_LEN - 1U, ins_pos, dl), tr = tap(ins_line, INS_LEN - 1U, ins_pos, dr);
+            ins_line[ins_pos] = pack(flanger ? soft(x[n] + tl * fb) : x[n]);   /* (the chorus: no feedback) */
+            ins_pos = (ins_pos + 1U) & (INS_LEN - 1U);
+            out_l[n] = (x[n] + tl * mix) * norm;
+            out_r[n] = (x[n] + tr * mix) * norm;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ delay and reverb --- */
+AC void fpl_fx_run(const float *xl, const float *xr, float *out_l, float *out_r)
 {
     float dmix = clampf(fpl_fx.del_mix, 0.0f, 1.0f), fb = clampf(fpl_fx.del_feedback, 0.0f, 0.95f);
     float dtime = clampf(fpl_fx.del_seconds * HALF_RATE, 16.0f, (float)(DLY - 8));
@@ -70,7 +169,7 @@ AC void fpl_fx_run(const float *x, float *out_l, float *out_r)
     for (unsigned i = 0; i < LINES; ++i)
         gains[i] = freeze ? 1.0f : fexp2(-9.9658f * line_ms[i] * ms * (0.35f + size_s * 2.25f) / (t60 * HALF_RATE));
     for (unsigned n = 0; n < N; ++n) {
-        acc_in += x[n];
+        acc_in += (xl[n] + xr[n]) * 0.5f;
         if (n & 1U) {
             /* ---- one half-rate frame ---- */
             float d = acc_in * 0.5f, l = d, r = d;
@@ -126,7 +225,7 @@ AC void fpl_fx_run(const float *x, float *out_l, float *out_r)
         }
         /* Linear interpolation of the half-rate effect signal. */
         float t = (n & 1U) ? 1.0f : 0.5f;
-        out_l[n] = x[n] + prev_l + (wet_l - prev_l) * t;
-        out_r[n] = x[n] + prev_r + (wet_r - prev_r) * t;
+        out_l[n] = xl[n] + prev_l + (wet_l - prev_l) * t;
+        out_r[n] = xr[n] + prev_r + (wet_r - prev_r) * t;
     }
 }

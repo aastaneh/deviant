@@ -1,8 +1,8 @@
 # Deviant
 
 A playable synth for the **M-VAVE FM-1**, on sixteen synthesis engines after Mutable Instruments Plaits. Shape a
-sound with a filter, two envelopes (or a low pass gate), an LFO, a cycling envelope, a mod matrix, a reverb and a
-delay. Keep it in one of 128 presets. Play it from the keys, with velocity and pressure, through its arpeggiator,
+sound with a filter, two envelopes (or a low pass gate), an LFO, a cycling envelope, a mod matrix, an effect (chorus,
+phaser, flanger, drive or crush), a delay and a reverb. Keep it in one of 128 presets. Play it from the keys, with velocity and pressure, through its arpeggiator,
 from its own 64-step sequencer (recorded from the keys, or generated in a key), or from a sequencer over MIDI. The name is a nod to Arturia's MicroFreak, another digital synth built around Plaits oscillators.
 
 ![Deviant's boot screen](app/docs/img/screen-boot.png) ![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's SEQUENCER page](app/docs/img/screen-seq.png)
@@ -16,7 +16,7 @@ How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 
 Deviant runs on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp), open source from top to bottom and built on Linux. Its
-synthesis engines are C ports of Mutable Instruments Plaits. The engine, effects and low pass gate code in `app/dsp/`
+synthesis engines are C ports of Mutable Instruments Plaits. The engine, delay, reverb and low pass gate code in `app/dsp/`
 was adapted from FM-PLAITS ([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits), GPL-3.0), the
 starting point of this repository's history: see [LICENSING.md](LICENSING.md).
 

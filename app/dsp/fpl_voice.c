@@ -22,6 +22,7 @@
 #include "fpl_voice.h"
 #include "fpl_audio.h"
 static float fx_dry[FM1_BLOCK_FRAMES], fx_l[FM1_BLOCK_FRAMES], fx_r[FM1_BLOCK_FRAMES];
+static float ins_l[FM1_BLOCK_FRAMES], ins_r[FM1_BLOCK_FRAMES];   /* the insert's output */
 #define SR 44100.0f
 #define AI static inline __attribute__((always_inline))
 #define AC FM1_AUDIO_CODE
@@ -630,8 +631,9 @@ AC void fpl_render_add(int32_t *out)
         buf[i] = y * vgain * active * level_s;
         fx_dry[i] = soft(buf[i] * 2.0f) * 0.7f;
     }
-    /* synced ping-pong delay + black-hole reverb, then the output stage */
-    fpl_fx_run(fx_dry, fx_l, fx_r);
+    /* the insert, the synced ping-pong delay and the black-hole reverb, then the output stage */
+    fpl_insert_run(fx_dry, ins_l, ins_r);
+    fpl_fx_run(ins_l, ins_r, fx_l, fx_r);
     for (unsigned i = 0; i < N; ++i) {
         out[2 * i] += (int32_t)(soft(fx_l[i] * 1.1f) * 0.9f * 8388607.0f);
         out[2 * i + 1] += (int32_t)(soft(fx_r[i] * 1.1f) * 0.9f * 8388607.0f);

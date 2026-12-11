@@ -15,7 +15,7 @@ Decided 2026-12-10:
 
 ## The voice
 
-    engine ──► filter ──► amp ──► reverb ──► delay ──► out
+    engine ──► filter ──► amp ──► effect ──► delay ──► reverb ──► out
     (16 types,   (LP/BP/HP,   (ADSR, or
      H / T / M)   cutoff, res)  the LPG)
        ▲              ▲            ▲
@@ -31,7 +31,8 @@ Decided 2026-12-10:
   The physical engines (STRING, MODAL, PARTICLES) still ring on their own, as they do now.
 - **Gates:** notes are held now. The voice gets a gate (note on / note off) in place of FM-PLAITS's triggers, so
   sustain and release work and the keyboard plays legato.
-- **Effects:** today's reverb and delay, per preset. With the RAM there is (178 of 336 KB of pool used), the delay can
+- **Effects:** an insert effect (v0.4: CHORUS, PHASER, FLANGER, DRIVE, CRUSH; two controls and a mix, stereo out),
+  then today's delay and reverb, all per preset. With the RAM there is (178 of 336 KB of pool used), the delay can
   grow beyond 0.74 s.
 
 ## The panel
@@ -101,6 +102,10 @@ Decided 2026-12-10, building it:
   land within a block. A sender's clock is followed clock by clock (never more than one clock ahead or behind), its
   Start from the top at its next clock.
 - **Patterns colour:** magenta, the fifth section colour.
+- **An effect slot** (decided 2026-12-10, before the first flash): one insert between the amp and the delay, at full
+  rate, mono in and stereo out (the delay and reverb take stereo in since). FX opens EFFECT, REVERB, DELAY. Cost in
+  fm1-emu: chorus about 2 %, phaser about 1 %, drive and crush under 1 %; RAM 4 KB of pool for the chorus/flanger
+  line. 4 preset bytes (69 of 80); A, B and MIX are assignable in the matrix and on CCs 94, 95 and 93.
 
 ## The look
 
@@ -151,7 +156,7 @@ twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled m
 - A preset is one record of 96 bytes: a name (12 characters), a count, a layout byte, and up to 80 values, one byte
   each (value minus its lowest), in the order of `app/params.c`. The count says how many values a build saved: a later build
   reads an older preset and gives the values it added their defaults. So parameters are only ever added, at the end.
-  v0.4 uses 65 of the 80, leaving 15 for what comes later. (v0.2's record was 60 bytes and v0.3's 80; each grew before
+  v0.4 uses 69 of the 80, leaving 11 for what comes later. (v0.2's record was 60 bytes and v0.3's 80; each grew before
   any release, and an older record is not read: its layout byte differs.)
 - 128 slots in four fm1-base store objects (`OBJ_BANK0..3`: 40, 40, 40 and 8 presets; 40 x 96 bytes is the store's
   most per object), at 0xD8000, 0xDA000, 0xD6000 and 0xD2000. Saving a preset writes its bank whole, torn-write safe

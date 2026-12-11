@@ -19,6 +19,13 @@ tap ENV
 wait 300
 shot screen-mod.png
 tap FX
+wait 100
+turn K1 1
+key 7 down 100
+wait 300
+shot screen-effect.png
+key 7 up
+tap FX
 wait 300
 shot screen-reverb.png
 tap FX
