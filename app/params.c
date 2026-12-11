@@ -251,7 +251,11 @@ static const factory_t FACTORY[] = {
                  {PR_AR, 95}, {PR_RMIX, 50}, {PR_RSIZE, 110}, {-1, 0}}},
     {"GRAIN CHOIR", {{PR_ENGINE, 3}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 80}, {PR_AA, 70}, {PR_AR, 90},
                      {PR_RMIX, 70}, {PR_RDECAY, 100}, {-1, 0}}},
-    {"ORGAN", {{PR_ENGINE, 4}, {PR_HARM, 40}, {PR_TIMB, 90}, {PR_MORPH, 30}, {PR_AR, 30}, {PR_RMIX, 30}, {-1, 0}}},
+    /* drawbars 16', 8', 5 1/3', 4' (the CHORDS engine's octave-and-fifth stack, its organ wave), no velocity, a
+     * quick release, and a slow-Leslie wobble: the LFO at 6.5 Hz on pitch (about 15 cents) and level */
+    {"ORGAN", {{PR_ENGINE, 6}, {PR_HARM, 0}, {PR_TIMB, 0}, {PR_MORPH, 127}, {PR_AR, 40}, {PR_AVEL, 0},
+               {PR_LRATE, 96}, {PR_M1S, MS_LFO}, {PR_M1D, MD_PITCH}, {PR_M1A, 5}, {PR_M2S, MS_LFO},
+               {PR_M2D, MD_LEVEL}, {PR_M2A, 14}, {PR_RMIX, 30}, {PR_RSIZE, 70}, {-1, 0}}},
     {"WAVE SWEEP", {{PR_ENGINE, 5}, {PR_HARM, 60}, {PR_TIMB, 20}, {PR_MORPH, 50}, {PR_CUTOFF, 70}, {PR_RES, 50},
                     {PR_FENV, 40}, {PR_MA, 80}, {PR_MD, 100}, {PR_MS, 40}, {PR_AA, 40}, {PR_LRATE, 30},
                     {PR_M1S, MS_LFO}, {PR_M1D, MD_MORPH}, {PR_M1A, 40}, {-1, 0}}},
@@ -265,8 +269,12 @@ static const factory_t FACTORY[] = {
                    {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 30}, {-1, 0}}},
     {"WIND", {{PR_ENGINE, 9}, {PR_HARM, 70}, {PR_TIMB, 60}, {PR_MORPH, 90}, {PR_AA, 80}, {PR_AR, 100},
               {PR_RMIX, 60}, {-1, 0}}},
-    {"RAIN DROPS", {{PR_ENGINE, 10}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 50}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
-                    {PR_RMIX, 60}, {PR_DMIX, 30}, {-1, 0}}},
+    /* drops for as long as a key is held: PARTICLES' impacts, sparse (TIMBRE: about 25 a second) and ringing
+     * (MORPH), scattered in pitch (HARMONICS); a drifting LFO for gusts; a big room and an echo */
+    {"RAIN DROPS", {{PR_ENGINE, 10}, {PR_HARM, 60}, {PR_TIMB, 18}, {PR_MORPH, 122}, {PR_AS, 127}, {PR_AR, 95},
+                    {PR_CUTOFF, 122}, {PR_LSHAPE, LS_DRIFT}, {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_TIMB},
+                    {PR_M1A, 30}, {PR_RMIX, 70}, {PR_RSIZE, 110}, {PR_RDECAY, 95}, {PR_DMIX, 30}, {PR_DTIME, 70},
+                    {-1, 0}}},
     {"PLUCKED", {{PR_ENGINE, 11}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 80}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 85},
                  {PR_RMIX, 35}, {-1, 0}}},
     {"MALLET", {{PR_ENGINE, 12}, {PR_HARM, 40}, {PR_TIMB, 60}, {PR_MORPH, 60}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
@@ -277,8 +285,9 @@ static const factory_t FACTORY[] = {
                  {PR_FENV, 20}, {PR_RMIX, 40}, {-1, 0}}},
     {"CHIP ARP", {{PR_ENGINE, 15}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 40}, {PR_AR, 20}, {PR_DMIX, 30},
                   {PR_DTIME, 55}, {-1, 0}}},
-    {"WOBBLE", {{PR_ENGINE, 0}, {PR_HARM, 30}, {PR_TIMB, 90}, {PR_COARSE, -12}, {PR_CUTOFF, 50}, {PR_RES, 80},
-                {PR_LSYNC, 1}, {PR_LRATE, 75}, {PR_LRETRIG, 1}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 45},
+    /* dubstep: the LFO synced at 1/16 (8 Hz at 120 BPM), restarted by each note, sweeping a resonant filter deep */
+    {"WOBBLE", {{PR_ENGINE, 0}, {PR_HARM, 30}, {PR_TIMB, 90}, {PR_COARSE, -12}, {PR_CUTOFF, 40}, {PR_RES, 85},
+                {PR_LSYNC, 1}, {PR_LRATE, 100}, {PR_LRETRIG, 1}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 55},
                 {PR_RMIX, 10}, {-1, 0}}},
     {"S&H BLIPS", {{PR_ENGINE, 2}, {PR_HARM, 70}, {PR_TIMB, 50}, {PR_LSHAPE, LS_SH}, {PR_LSYNC, 1}, {PR_LRATE, 90},
                    {PR_M1S, MS_LFO}, {PR_M1D, MD_TIMB}, {PR_M1A, 50}, {PR_M2S, MS_LFO}, {PR_M2D, MD_CUTOFF},

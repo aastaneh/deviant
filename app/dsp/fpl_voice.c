@@ -337,7 +337,7 @@ static AC void e_particle(float f0)
             svf_set(&st.f[1], clampf(f * 1.5f, 0.0001f, 0.45f), q);
         }
         float s = svf_run(&st.f[0], in, 0, 0) + 0.5f * svf_run(&st.f[1], in, 0, 0);
-        buf[i] = soft(s * 2.5f) * 0.8f;
+        buf[i] = soft(s * 5.0f) * 0.8f;   /* (Deviant: twice FM-PLAITS's gain, as loud as the other engines) */
     }
 }
 static AC void e_string(float f0)
