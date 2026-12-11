@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * FM-PLAITS Android effects: synced ping-pong delay + "black hole" FDN reverb. */
+ * Deviant Android effects: synced ping-pong delay + "black hole" FDN reverb. */
 #ifndef FPL_FX_H
 #define FPL_FX_H
 struct fx_params {

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS (FM1) audio-side sequencer and effects — @narti_live.
+ * Deviant (FM1) audio-side sequencer and effects (after FM-PLAITS by @narti_live).
  *
  * Clock: the FM1 sequencer plays a silent "clock" note on every 1/16 of
  * track 1 (MIDI-only mode). groove_midi_note() hands those ticks to

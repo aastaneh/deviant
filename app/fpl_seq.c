@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS (FM1): tick-locked step sequencer — @narti_live.
+ * Deviant (FM1): tick-locked step sequencer (after FM-PLAITS by @narti_live).
  * Every FM1 1/16 tick (track 1 clock note) re-anchors the position, so the
  * generator follows the FM1 transport, swing and external MIDI clock, while
  * slower divisions and triplets are placed between ticks by sample counting.

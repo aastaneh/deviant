@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Build the Generative FM-PLAITS Android app (NativeActivity, no Java/SDK needed).
+# Build the Deviant Android app (NativeActivity, no Java/SDK needed).
 # Needs: clang + ld.lld (LLVM 15+), python3 with "cryptography" and "Pillow".
-# Output: build/android/FM-PLAITS.apk  (arm64-v8a + x86_64, minSdk 26)
+# Output: build/android/Deviant.apk  (arm64-v8a + x86_64, minSdk 26)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/build/android"; mkdir -p "$out"
@@ -37,5 +37,5 @@ for abi in arm64-v8a x86_64; do
   llvm-strip --strip-unneeded "$d/libfmplaits.so"
 done
 python3 "$root/android/make_icon.py" "$out/icon.png"
-python3 "$root/android/build_apk.py" "$out" "$out/icon.png" "$out/FM-PLAITS.apk" "${FPL_KEY:-$out/release-key.pem}"
-echo "APK: $out/FM-PLAITS.apk"
+python3 "$root/android/build_apk.py" "$out" "$out/icon.png" "$out/Deviant.apk" "${FPL_KEY:-$out/release-key.pem}"
+echo "APK: $out/Deviant.apk"

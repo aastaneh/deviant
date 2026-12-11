@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * First 32 programs of the M-VAVE original V15 factory DX7 bank (same lossless
  * encoding as fm_factory.inc, cut after program 32). Used only by the
- * smallest Generative FM-PLAITS flash budget (fpl_size.h level 3).
+ * smallest Deviant flash budget (fpl_size.h level 3).
  * Source and license: THIRD_PARTY.md (FM-1_015.fwsc). */
 static const uint8_t factory_packed[] = {
     95,29,20,50,99,95,0,0,41,0,19,0,115,24,79,2,0,95,20,131,17,129,2,3,

@@ -150,10 +150,10 @@ static void text(unsigned x, unsigned y, const char *s, unsigned scale, uint16_t
 /* Eight tracks stay visible on HOME. SEQ maps the sixteen white keys to one
  * quarter of the 64-step pattern. All drawing and edits run on app_control. */
 enum { OVERVIEW, STEPS, FM_EDIT, FM_ENV, FM_LFO, TONE_EDIT, MIX, BLE, PROJECT, NAME, EFFECTS, SOURCE, ACTIONS, STEP_EDIT, RHYTHM, FM_QUICK, PRESET_BROWSER, ARP_EDIT, STARTUP, NARTI };
-/* Flash budget (fpl_size.h level 5, "FM-PLAITS only"): the original editor
- * pages FM-PLAITS never uses are compiled out. IS()/GO() make every test for
+/* Flash budget (fpl_size.h level 5, "Deviant only"): the original editor
+ * pages Deviant never uses are compiled out. IS()/GO() make every test for
  * such a page a compile-time false, so their drawing and control code is
- * dropped; anything that would open one opens FM-PLAITS instead. */
+ * dropped; anything that would open one opens Deviant instead. */
 #if FPL_SIZE_LEVEL >= 5
 #define LITE 1
 #else
@@ -1391,7 +1391,7 @@ static __attribute__((noinline, cold, minsize)) void boot_draw(void)
         paint_fill(58 + 16 * i, 166 - height[i] / 2, 12, height[i],
                    i < boot_phase ? colors[i] : PANEL);
 }
-/* NARTI_LIVE pages live in narti_ui.inc, included after the key helpers. */
+/* Deviant pages live in narti_ui.inc, included after the key helpers. */
 static void narti_page_draw(void);
 static void narti_leds(void);
 static void narti_boot_draw(void);
@@ -1986,7 +1986,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         page = GO(SOURCE); source_result = 0;
         goto controls_done;
     }
-    /* HOME+ARP opens NARTI_LIVE from anywhere. */
+    /* HOME+ARP opens Deviant from anywhere. */
     if ((controls->buttons & (BUTTON(HOME) | BUTTON(ARP))) == (BUTTON(HOME) | BUTTON(ARP)) &&
         (pressed & (BUTTON(HOME) | BUTTON(ARP)))) {
         narti_enter(!narti.ready, now);
@@ -1994,7 +1994,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         arp_down = arp_long = 0;
         goto controls_done;
     }
-    /* NARTI_LIVE owns the panel, except GLO (mixer) and SAVE (projects). */
+    /* Deviant owns the panel, except GLO (mixer) and SAVE (projects). */
     if (page == NARTI && !glo_down && !(pressed & (BUTTON(GLO) | BUTTON(SAVE)))) {
         narti_controls(controls, pressed, key_down, now);
         goto controls_done;
@@ -2668,7 +2668,7 @@ void groove_screen_control(void)
                              encoder_active(controls.encoders);
     /* The logo never blocks control/audio or consumes the first gesture.
      * Ignore the initial MASTER ADC pickup when deciding whether to skip. */
-    if (boot_active && (now - boot_started >= 2200U || /* room for BY: NARTI LIVE */ controls.buttons || controls.keys ||
+    if (boot_active && (now - boot_started >= 2200U || /* room for the boot splash */ controls.buttons || controls.keys ||
         encoder_active(controls.encoders) || (master_changed && now - boot_started >= 150U))) {
         boot_active = 0;
         input_changed = 1;

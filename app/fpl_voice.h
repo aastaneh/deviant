@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * FM-PLAITS voice: synthesis engines ported to C from Mutable Instruments
+ * Deviant voice: synthesis engines ported to C from Mutable Instruments
  * Plaits (Copyright 2016-2021 Emilie Gillet, MIT license; see fpl_voice.c),
  * followed by a low pass gate. One monophonic voice, mixed after the FM1
- * engine in fm1_output_mix(). Part of Generative FM-PLAITS by @narti_live. */
+ * engine in fm1_output_mix(). Part of Deviant, after FM-PLAITS by @narti_live. */
 #ifndef FPL_VOICE_H
 #define FPL_VOICE_H
 #include <stdint.h>

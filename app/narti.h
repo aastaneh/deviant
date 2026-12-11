@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS for the M-VAVE FM1 — by @narti_live.
+ * Deviant for the M-VAVE FM1 (after FM-PLAITS by @narti_live).
  *
  * One track: a Sting-style generative melody sequencer (FM1 track 1, played
  * through the FM1 sequencer for tempo/swing/clock) drives a Plaits-derived

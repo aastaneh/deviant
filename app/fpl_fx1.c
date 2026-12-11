@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS (FM1): ping-pong delay + "black hole" reverb — @narti_live.
+ * Deviant (FM1): ping-pong delay + "black hole" reverb (after FM-PLAITS by @narti_live).
  * Same design as the Android app, sized for the FM1's SRAM: both effects run
  * at half rate (22.05 kHz) on 16-bit delay memory (~100 KiB in total), with
  * the dry voice kept at full bandwidth. Audio context: SRAM code, no libc. */

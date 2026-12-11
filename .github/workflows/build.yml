@@ -1,9 +1,14 @@
-# Builds the Generative FM-PLAITS firmware for the M-VAVE FM-1 on GitHub's
-# free Windows machines. Upload FM1_FM_PLAITS_v1_source.zip to the repository
-# (or the unzipped source), add this file, and download the result from
-# Actions -> latest run -> Artifacts -> FM1-FM-PLAITS-firmware.
+# Builds the Deviant firmware for the M-VAVE FM-1 on GitHub's Windows runners.
+# Every push uploads the firmware as an Actions artifact ("Deviant-firmware").
+# A tag vX.Y.Z also publishes a GitHub release with Deviant-X.Y.Z.fwsc, which
+# is what thefirmwarehub.com picks up.
 name: Build FM-1 firmware
-on: [push, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
@@ -11,18 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find the source
+      - name: Check the version
         shell: pwsh
         run: |
-          if (Test-Path build.bat) { $root = (Get-Location).Path }
-          else {
-            $zip = Get-ChildItem -Filter *.zip | Select-Object -First 1
-            if (!$zip) { throw 'Upload FM1_FM_PLAITS_v1_source.zip to the repository first.' }
-            Expand-Archive $zip.FullName -DestinationPath src
-            $root = (Get-ChildItem src -Recurse -Filter build.bat | Select-Object -First 1).DirectoryName
+          "FM1_ROOT=$((Get-Location).Path)" >> $env:GITHUB_ENV
+          $v = [regex]::Match((Get-Content app/version.h -Raw), '#define DEVIANT_VERSION "V(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$v) { throw 'DEVIANT_VERSION missing from app/version.h' }
+          "DEVIANT_VERSION=$v" >> $env:GITHUB_ENV
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "Tag $env:GITHUB_REF_NAME does not match DEVIANT_VERSION V$v in app/version.h"
           }
-          Write-Host "Source: $root"
-          "FM1_ROOT=$root" >> $env:GITHUB_ENV
+          Write-Host "Deviant $v"
 
       - name: Install the JieLi PI32v2 toolchain
         shell: pwsh
@@ -114,7 +118,7 @@ jobs:
       - name: Build firmware and updater page
         shell: pwsh
         env:
-          FM1_SOURCE_URL: https://github.com/${{ github.repository }}
+          FM1_SOURCE_URL: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
         run: |
           Set-Location $env:FM1_ROOT
           $log = "$env:RUNNER_TEMP\build.log"
@@ -129,11 +133,48 @@ jobs:
           }
           Write-Host "::notice title=Build OK::$((Get-Content $log | Select-String 'FM1|fwsc|SHA' | Select-Object -Last 3) -join ' / ')"
 
+      - name: Name the package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build\dx7\generated\FM1_OFFICIAL_OPEN.fwsc "out\Deviant-$env:DEVIANT_VERSION.fwsc"
+          Copy-Item build\official-web\FM1-Official-Open-Source.html out\Deviant-workbench.html
+          Copy-Item build\dx7\firmware-report.json, build\dx7\build-identity.json out\
+          if (Test-Path build\ci-report.txt) { Copy-Item build\ci-report.txt out\ }
+          # The package must announce Deviant's own identity (app/version.h).
+          $raw = [IO.File]::ReadAllBytes("out\Deviant-$env:DEVIANT_VERSION.fwsc")
+          $id = -join (0..19 | Where-Object { $raw[$_ * 48 + 47] -ne 0x7D } | ForEach-Object { [char](($raw[$_ * 48 + 47] - $_ - 1) -band 255) })
+          $want = [regex]::Match((Get-Content app/version.h -Raw), 'FM1_UPDATE_PRODUCT "([^"]+)"').Groups[1].Value
+          Write-Host "Package identity: $id (want $want)"
+          if (!$id.StartsWith($want)) { throw "Package identity '$id' is not $want" }
+          Get-FileHash out\* -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content out\SHA256SUMS.txt
+          Get-Content out\SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with:
-          name: FM1-FM-PLAITS-firmware
-          path: |
-            ${{ env.FM1_ROOT }}\build\official-web\FM1-Official-Open-Source.html
-            ${{ env.FM1_ROOT }}\build\dx7\generated\FM1_OFFICIAL_OPEN.fwsc
-            ${{ env.FM1_ROOT }}\build\dx7\firmware-report.json
+          name: Deviant-firmware
+          path: out/*
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Deviant-firmware
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          ls -la out
+          pre=""
+          case "$TAG" in v0.*|*-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Deviant $TAG" --generate-notes $pre \
+            out/Deviant-*.fwsc out/SHA256SUMS.txt out/firmware-report.json

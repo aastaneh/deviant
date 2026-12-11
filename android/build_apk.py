@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build the Generative FM-PLAITS Android APK without the Android SDK.
+"""Build the Deviant Android APK without the Android SDK.
 
 Writes a binary AndroidManifest.xml (AXML), a one-entry resources.arsc for
 the launcher icon, packs the native library, aligns the archive and signs it
@@ -21,7 +21,7 @@ from cryptography.x509.oid import NameOID
 import datetime
 
 PACKAGE = "com.nartilive.fmplaits"
-LABEL = "FM-PLAITS"
+LABEL = "Deviant"
 LIB = "fmplaits"
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
@@ -211,7 +211,7 @@ def key_and_cert(path):
         cert = x509.load_pem_x509_certificate(pem)
         return key, cert
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "narti_live FM-PLAITS")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Deviant")])
     now = datetime.datetime(2026, 1, 1)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(now)

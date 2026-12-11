@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
-# Generative FM-PLAITS cloud build (GitHub Actions, Windows): runs
+# Deviant cloud build (GitHub Actions, Windows): runs
 # build.bat --package and, only if the firmware does not fit the FM1 flash
 # layout, retries with smaller code (app/fpl_size.h levels 1..3).
 # Every result is also written as a GitHub annotation, which is public and
@@ -90,7 +90,7 @@ function Image-Breakdown {
 $sizes = [ordered]@{}
 $done = $false
 # Measured (build #9): even the unmodified FM1 Open V14 leaves only 185 bytes
-# with JieLi's current compiler, so FM-PLAITS needs level 5 (fpl_size.h).
+# with JieLi's current compiler, so Deviant needs level 5 (fpl_size.h).
 $configs = @(@(5, '-O2'), @(5, '-Oz'))
 foreach ($c in $configs) {
     $level = $c[0]; $opt = Set-Level $c[0] $c[1]
@@ -113,10 +113,10 @@ $summary = ($sizes.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value) by
 New-Item -ItemType Directory -Force -Path (Split-Path $report) | Out-Null
 if ($done) {
     $lvl = $level
-    $note = if ($lvl -ge 5) { 'FM-PLAITS only: original editor pages and DX7 factory voices removed (optimisation ' + $opt + ').' }
-            elseif ($lvl -ge 4) { 'DX7 factory bank reduced to one program (FM-PLAITS does not use it).' }
+    $note = if ($lvl -ge 5) { 'Deviant only: original editor pages and DX7 factory voices removed (optimisation ' + $opt + ').' }
+            elseif ($lvl -ge 4) { 'DX7 factory bank reduced to one program (Deviant does not use it).' }
             elseif ($lvl -ge 3) { 'DX7 factory bank reduced to its first 32 programs.' } else { 'All features kept.' }
-    [IO.File]::WriteAllText($report, "Generative FM-PLAITS build: OK at size level $lvl. $note`nLimit $limit bytes.`n$summary`n")
+    [IO.File]::WriteAllText($report, "Deviant build: OK at size level $lvl. $note`nLimit $limit bytes.`n$summary`n")
     Annotate 'notice' "Build OK at size level $lvl" "$note`nLimit $limit bytes`n$summary"
     exit 0
 }

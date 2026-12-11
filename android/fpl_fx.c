@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * FM-PLAITS Android effects — by @narti_live.
+ * Deviant Android effects (after FM-PLAITS by @narti_live).
  * Tempo-synced ping-pong delay into a huge modulated FDN reverb in the spirit
  * of "black hole" space reverbs: 8 modulated delay lines, Hadamard feedback,
  * dark damping, decay up to FREEZE. Runs in the AAudio callback; no libc. */

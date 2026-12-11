@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS panel — by @narti_live. Included by screen.c so it
+ * Deviant panel (after Generative FM-PLAITS by @narti_live). Included by screen.c so it
  * shares the banded LCD painter and its damage caches. Three pages:
  * SOUND (engine, H/T/M/FREQ, LPG, scope), SEQ (generator), MENU (MIDI, LFO).
  * PRESETS = engine and ALGORITHM = LPG on every page; SELECT = tempo. */
@@ -22,40 +22,6 @@ static unsigned narti_autostart = 1;
 static int8_t n_scope[224];
 static uint32_t n_scope_rev, n_scope_ms;
 
-static unsigned n_isqrt(unsigned v)
-{
-    unsigned r = 0;
-    while ((r + 1) * (r + 1) <= v) ++r;
-    return r;
-}
-/* Instagram glyph: rounded square, lens ring and flash dot. */
-static void n_ig_icon(unsigned x, unsigned y, unsigned size, uint16_t color)
-{
-    unsigned t = size >= 20 ? 2 : 1, round = size / 4;
-    paint_fill(x + round, y, size - 2 * round, t, color);
-    paint_fill(x + round, y + size - t, size - 2 * round, t, color);
-    paint_fill(x, y + round, t, size - 2 * round, color);
-    paint_fill(x + size - t, y + round, t, size - 2 * round, color);
-    for (unsigned i = 1; i < round; ++i) {
-        unsigned d = round - i, w = round - n_isqrt(round * round - d * d);
-        paint_fill(x + w, y + i, t, 1, color);
-        paint_fill(x + size - 1 - w - (t - 1), y + i, t, 1, color);
-        paint_fill(x + w, y + size - 1 - i, t, 1, color);
-        paint_fill(x + size - 1 - w - (t - 1), y + size - 1 - i, t, 1, color);
-    }
-    int cx = (int)(x + size / 2), cy = (int)(y + size / 2), r = (int)(size * 5 / 16), ri = r - (int)t;
-    for (int dy = -r; dy <= r; ++dy) {
-        int ow = (int)n_isqrt((unsigned)(r * r - dy * dy));
-        int iw = dy * dy < ri * ri ? (int)n_isqrt((unsigned)(ri * ri - dy * dy)) : -1;
-        if (iw < 0) paint_fill((unsigned)(cx - ow), (unsigned)(cy + dy), (unsigned)(2 * ow + 1), 1, color);
-        else {
-            paint_fill((unsigned)(cx - ow), (unsigned)(cy + dy), (unsigned)(ow - iw), 1, color);
-            paint_fill((unsigned)(cx + iw + 1), (unsigned)(cy + dy), (unsigned)(ow - iw), 1, color);
-        }
-    }
-    unsigned dot = size >= 20 ? 3 : 2;
-    paint_fill(x + size - round - dot - t, y + round + t - 1, dot, dot, color);
-}
 static void n_play_icon(unsigned x, unsigned y, unsigned playing)
 {
     paint_fill(x, y, 11, 11, N_BLACK);
@@ -71,11 +37,10 @@ static __attribute__((noinline, cold)) void narti_boot_draw(void)
 {
     if (cache->title_cache != 0) {
         cache->title_cache = 0;
-        text(39, 36, "FM-PLAITS", 3, N_WHITE, N_BLACK);
+        text(57, 36, "DEVIANT", 3, N_WHITE, N_BLACK);
         text(60, 68, "GENERATIVE", 2, N_ORANGE, N_BLACK);
-        text(36, 102, "BY: NARTI LIVE", 2, N_YELLOW, N_BLACK);
-        n_ig_icon(52, 172, 14, N_WHITE);
-        text(72, 176, "@NARTI_LIVE", 1, N_WHITE, N_BLACK);
+        text(84, 102, DEVIANT_VERSION, 2, N_YELLOW, N_BLACK);
+        text(33, 176, "AFTER FM-PLAITS BY NARTI LIVE", 1, N_GRAY, N_BLACK);
         text(84, 222, "FM1 OPEN " FM1_RELEASE_VERSION, 1, N_DIM, N_BLACK);
     }
     if (cache->middle_cache == boot_phase) return;
@@ -108,7 +73,7 @@ static void narti_header(const struct groove_view *v)
     unsigned first = cache->header_cache == ~0U;
     cache->header_cache = sig;
     if (first) {
-        text(8, 3, "FM-PLAITS", 2, N_WHITE, N_BLACK);
+        text(8, 3, "DEVIANT", 2, N_WHITE, N_BLACK);
         text(8, 19, "GENERATIVE", 1, N_ORANGE, N_BLACK);
     }
     for (unsigned p = 0; p < NARTI_PAGES; ++p)
@@ -317,9 +282,8 @@ static void narti_page_menu(void)
         text(8, 90, "SPEED, CHANCE, SLIDE: GROOVE PAGE", 1, N_DIM, N_BLACK);
         text(8, 108, narti.mod_on ? "LFO BUTTON: RANDOM LFO IS ON" : "LFO BUTTON: RANDOM LFO IS OFF", 1, narti.mod_on ? N_RED : N_DIM, N_BLACK);
         text(8, 120, narti.evolve ? "ARP BUTTON: EVOLVE EVERY 8 BARS" : "ARP BUTTON: EVOLVE OFF", 1, narti.evolve ? N_YELLOW : N_DIM, N_BLACK);
-        n_ig_icon(8, 148, 24, N_YELLOW);
-        text(42, 150, "@NARTI_LIVE", 2, N_YELLOW, N_BLACK);
-        text(42, 168, "FOLLOW ON INSTAGRAM", 1, N_WHITE, N_BLACK);
+        text(8, 150, "DEVIANT " DEVIANT_VERSION, 2, N_YELLOW, N_BLACK);
+        text(8, 168, "AFTER FM-PLAITS BY NARTI LIVE", 1, N_WHITE, N_BLACK);
     }
     char s[4][12];
     strcpy(s[0], narti.midi_out ? "ON" : "OFF");
@@ -446,8 +410,7 @@ static void narti_footer(void)
     clipped[24] = 0;
     text(6, 231, clipped, 1, notice ? N_YELLOW : N_DIM, N_BLACK);
     if (first) {
-        n_ig_icon(156, 230, 9, N_GRAY);
-        text(168, 231, "@NARTI_LIVE", 1, N_GRAY, N_BLACK);
+        text(192, 231, "DEVIANT", 1, N_GRAY, N_BLACK);
     }
 }
 static __attribute__((noinline)) void narti_page_draw(void)

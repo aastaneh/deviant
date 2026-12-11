@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Minimal subset of the Android NDK C API used by the FM-PLAITS app.
+ * Minimal subset of the Android NDK C API used by the Deviant app.
  * Declarations copied from the AOSP headers (frameworks/native
  * include/android/{native_activity,input,looper,window}.h,
  * libs/nativewindow native_window.h, frameworks/av AAudio.h), which are

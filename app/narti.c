@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * Generative FM-PLAITS — generative melody sequencer and sound control.
- * By @narti_live. Generator inspired by the Sting Max for Live device:
+ * Deviant — generative melody sequencer and sound control.
+ * After FM-PLAITS by @narti_live. Generator inspired by the Sting Max for Live device:
  * every step gets a rank and random thresholds once, so DENSITY, SLIDE and
  * the scale can be turned live without re-rolling the melody.
  * Integer-only, allocation-free, control task only. */
@@ -300,7 +300,7 @@ static COLD int ensure_track(void)
     for (unsigned t = 1; t < GROOVE_TRACKS; ++t)
         if (groove_track_role(t) != GROOVE_TRACK_OFF) (void)groove_track_role_set(t, GROOVE_TRACK_OFF);
     /* The host instrument stays silent: track 1 runs in MIDI-only mode and its
-     * notes are routed to the FM-PLAITS voice by groove_midi_note(). */
+     * notes are routed to the Deviant voice by groove_midi_note(). */
     if (groove_source_set(NARTI_TRACK, GROOVE_PLUCK)) return -1;
     if (groove_arp_enabled(NARTI_TRACK)) groove_arp_set(NARTI_TRACK, 0);
     if (groove_sequence_length(NARTI_TRACK) != GROOVE_STEPS) groove_sequence_length_set(NARTI_TRACK, GROOVE_STEPS);

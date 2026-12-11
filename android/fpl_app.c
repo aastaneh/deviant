@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Generative FM-PLAITS for Android — by @narti_live.
+ * Deviant for Android (after FM-PLAITS by @narti_live).
  *
  * A NativeActivity app (no Java): AAudio low-latency output, a software-
  * rendered touch UI and the same Plaits-derived voice (app/fpl_voice.c) and
@@ -509,11 +509,11 @@ static void draw_splash(void)
     uint32_t t = now_ms() - splash_start;
     if (t >= 2200U) { splash_on = 0; return; }
     fill(-org_x, -org_y, fb_w, fb_h, C_BLACK);
-    text_c(CW / 2, 400, "FM-PLAITS", 7, C_WHITE);
+    text_c(CW / 2, 400, "DEVIANT", 7, C_WHITE);
     text_c(CW / 2, 476, "GENERATIVE", 3, C_ORANGE);
-    text_c(CW / 2, 590, "BY: NARTI LIVE", 4, C_YELLOW);
+    text_c(CW / 2, 590, "AFTER FM-PLAITS", 4, C_YELLOW);
     ig_icon(150, 676, 34, C_WHITE);
-    text(196, 685, "@NARTI_LIVE", 3, C_WHITE);
+    text(196, 685, "BY NARTI LIVE", 3, C_WHITE);
     static const uint32_t bar[3] = {C_YELLOW, C_ORANGE, C_RED};
     unsigned lit = t * 16U / 1500U;
     for (unsigned i = 0; i < 16; ++i) fill(78 + (int)i * 24, 800, 20, 20, i < lit ? bar[i * 3 / 16] : C_CELL);
@@ -534,7 +534,7 @@ static void draw(void)
     fill(-org_x, -org_y, fb_w, fb_h, C_BLACK);
     char s[48];
     /* Header */
-    text(18, 18, "FM-PLAITS", 4, C_WHITE);
+    text(18, 18, "DEVIANT", 4, C_WHITE);
     text(18, 58, "GENERATIVE", 2, C_ORANGE);
     if (g.mod_on) text(150, 58, "LFO", 2, C_RED);
     if (g.evolve) text(196, 58, "EVO", 2, C_YELLOW);
@@ -640,7 +640,7 @@ static void draw(void)
     text_c(16 + 4 * 86 + 40, PERF_Y + 92, "HOLD: SET", 1, C_DIM);
     /* Footer */
     ig_icon(150, 1292, 24, C_YELLOW);
-    text(184, 1296, "@NARTI_LIVE", 2, C_YELLOW);
+    text(184, 1296, "BY NARTI LIVE", 2, C_YELLOW);
     /* Overlays */
     if (overlay == 1) {
         fill(0, 0, CW, CH, C_BLACK);

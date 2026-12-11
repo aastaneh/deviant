@@ -124,7 +124,7 @@ static FM1_AUDIO_CODE void enqueue(unsigned lane, unsigned owner, unsigned ports
 extern volatile unsigned fpl_midi_out;
 FM1_AUDIO_CODE void groove_midi_note(unsigned track, unsigned note, unsigned velocity)
 {
-    /* Generative FM-PLAITS: track 1's sequenced notes play the Plaits voice;
+    /* Deviant: track 1's sequenced notes play the Plaits voice;
      * they leave as MIDI only when MIDI OUT is switched on in the menu. */
     if (track == 0) {
         /* Track 1 carries silent clock notes on every 1/16: they drive the

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
- * FM-PLAITS voice for the M-VAVE FM1 — Generative FM-PLAITS by @narti_live.
+ * Deviant voice for the M-VAVE FM1 (after FM-PLAITS by @narti_live).
  *
  * The synthesis engines are C ports / adaptations of the algorithms in
  * Mutable Instruments Plaits:

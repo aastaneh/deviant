@@ -21,7 +21,7 @@ static inline __attribute__((always_inline)) int32_t limit(int64_t value)
 FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
 {
     if (!output) return;
-    fpl_seq_block();        /* Generative FM-PLAITS sequencer (tick-locked) */
+    fpl_seq_block();        /* Deviant sequencer (tick-locked) */
     fpl_render_add(output); /* voice + delay + reverb, before MASTER */
     unsigned target = fm1_engine_output_level();
     if (target > 127U) target = 127U;
