@@ -23,6 +23,15 @@ expect dirty 0
 expect held 0
 expect env 0
 shot boot.png
+# (SOFT SAW is POLY: MONO here, for the note stack's last-note priority; tests/poly.txt has POLY)
+tap EDIT
+wait 100
+turn K4 -2
+wait 30
+expect vmode 0
+tap HOME
+wait 100
+expect page 0
 # a key plays its note (key 7 is C4) with its velocity, and holds while held
 wav play.wav
 key 7 down 110

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Deviant voice: synthesis engines ported to C from Mutable Instruments Plaits (Copyright 2016-2021 Emilie Gillet,
  * MIT license; see fpl_voice.c), then a filter and an amp (ADSR, or a low pass gate), then the reverb and delay
- * (fpl_fx.c). One monophonic voice with a gate: the app decides which note it plays (app.c, the note stack).
+ * (fpl_fx.c). FPL_VOICES voices, each with its own gate, envelopes and filter: the app decides which voice plays which
+ * note (app.c: one voice in MONO and LEGATO, all of them in POLY).
  * The engines and the low pass gate come from FM-PLAITS by @narti_live; the gate, filter and envelopes are Deviant's. */
 #ifndef FPL_VOICE_H
 #define FPL_VOICE_H
@@ -14,6 +15,7 @@ enum {
 };
 enum { FPL_LP, FPL_BP, FPL_HP };          /* filter types */
 enum { FPL_AMP_ADSR, FPL_AMP_LPG };       /* amp modes */
+#define FPL_VOICES 4
 
 /* Written by the main loop (app.c, from the preset), read once per audio block. Times in seconds, levels 0..1. */
 struct fpl_params {
@@ -34,6 +36,7 @@ struct fpl_params {
     volatile int amp_mode;                   /* FPL_AMP_ADSR / FPL_AMP_LPG */
     volatile float avel_amount;              /* 0..1: how much velocity sets the level */
     volatile float level;                    /* 0..1: the mod matrix's LEVEL, after the amp (1 = as the envelope says) */
+    volatile float mix_gain;                 /* 0..1: the voices' sum (POLY: lower, room for a chord) */
 };
 extern struct fpl_params fpl;
 
@@ -47,10 +50,12 @@ extern volatile float fpl_note_view; /* the pitch sounding (MIDI note, with glid
 
 const char *fpl_engine_name(unsigned engine);
 void fpl_voice_init(void); /* main loop, before audio needs it */
-/* Audio context. gate_on: a note (fractional for bend comes later: whole notes here), velocity 0..1; retrigger 0
- * slides to it without restarting the envelopes (legato). gate_off: release. bend: semitones, held. */
-void fpl_gate_on(float note, float velocity, int retrigger);
-void fpl_gate_off(void);
+/* Audio context. gate_on: voice v (0..FPL_VOICES-1) plays a note, velocity 0..1; retrigger 0 slides to it without
+ * restarting the envelopes (legato). gate_off: its release. busy: gated, or still sounding. bend: semitones, held, all
+ * voices. The panel's views (note, envelopes, scope) follow the voice started last. */
+void fpl_gate_on(unsigned v, float note, float velocity, int retrigger);
+void fpl_gate_off(unsigned v);
+int fpl_voice_busy(unsigned v);
 void fpl_bend(float semitones);
 void fpl_render_add(int32_t *stereo_q23);
 #endif

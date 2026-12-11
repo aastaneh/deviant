@@ -5,7 +5,7 @@
   "author": "Amin Astaneh",
   "license": "GPL-3.0-only",
   "tagline": "a playable Plaits synth for the FM-1",
-  "description": "A playable synth for the M-VAVE FM-1 on sixteen Plaits-style engines: shape a sound with a filter, two envelopes (or a low pass gate), a reverb and a delay, keep it in one of 128 presets, and play it from the keys, with velocity and pressure, through an arpeggiator, from a 64-step sequencer that records from the keys or generates a pattern in a key, or over MIDI.",
+  "description": "A playable four-voice synth for the M-VAVE FM-1 on sixteen Plaits-style engines: shape a sound with a filter, two envelopes (or a low pass gate), a reverb and a delay, keep it in one of 128 presets, and play it from the keys, with velocity and pressure, through an arpeggiator, from a 64-step sequencer that records from the keys or generates a pattern in a key, or over MIDI.",
   "tags": ["synth"],
   "install": "https://github.com/aastaneh/deviant/releases",
   "site": "https://github.com/aastaneh/deviant",

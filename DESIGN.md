@@ -8,7 +8,7 @@ Decided 2026-12-10:
 
 | Question | Decision |
 | --- | --- |
-| Voices | Mono (last note wins, legato, glide) first. Paraphonic 2–4 voices later, once the CPU cost is measured on an FM-1 (the second core, fm1-base `cpu2`, is the reserve) |
+| Voices | MONO and LEGATO (last note wins, glide), or POLY: 4 voices, each with its own engine state, filter and both envelopes (v0.5) |
 | Shaping | Engine → filter → amp. An ADSR shapes the amp; the Plaits low pass gate stays on as an amp mode |
 | The generator | A "generate" fill for the step sequencer (v0.4), not the main way to play |
 | Presets | 128 slots, about 32 factory sounds |
@@ -29,6 +29,12 @@ Decided 2026-12-10:
   envelope amount, velocity amount.
 - **Amp:** ADSR, with velocity amount. The LPG mode is today's sound: one decay opens the level and the tone together.
   The physical engines (STRING, MODAL, PARTICLES) still ring on their own, as they do now.
+- **Voices (v0.5):** four, in the pool (9 KB each, the string's delay line most of it). MONO and LEGATO play voice 0;
+  POLY gives each key its own: a free voice, else the one let go longest ago, else the oldest note's. The arp and the
+  sequencer take one per note in POLY, so their releases ring under the next. Shared by all: the parameters (and the
+  matrix, read once a block), the LFO, the cycling envelope, the effects. The panel's note, envelope and scope follow
+  the voice started last; so do the matrix's VELOCITY, KEY, RANDOM and MOD ENV. POLY sums the voices at 0.6 (−4.4 dB)
+  so a chord has room before the output stage's soft clip. Silent voices cost nothing.
 - **Gates:** notes are held now. The voice gets a gate (note on / note off) in place of FM-PLAITS's triggers, so
   sustain and release work and the keyboard plays legato.
 - **Effects:** an insert effect (v0.4: CHORUS, PHASER, FLANGER, DRIVE, CRUSH; two controls and a mix, stereo out),
@@ -184,12 +190,17 @@ twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled m
    patterns, recorded from the keys (step and live), transposed from the keys; GENERATE (FM-PLAITS's generator, with a
    SEED knob) writes an editable pattern; MIDI clock followed clock by clock; the arp and the sequencer out over MIDI.
    See "Patterns (v0.4)" above.
-4. **Later.** Paraphony (2–4 voices sharing the filter), Bluetooth MIDI (fm1-base's own stack), a companion page for
+4. **v0.5, polyphony** (decided 2026-12-10, after the first FM-1 showed 35 % SOUND CPU at worst with one voice). Full
+   poly, 4 voices for every engine (MODE: MONO, LEGATO, POLY). In fm1-emu, 4 voices held with the chorus, the delay
+   and the reverb: VA 29 %, STRING 25 %, CHORDS 36 %, ADDITIVE 35 % (65 % before its partials were made by a
+   recurrence), SWARM 50 %, MODAL 56 %. One ADDITIVE voice reads 29 % there; the FM-1 read 35 % at worst.
+5. **Later.** Bluetooth MIDI (fm1-base's own stack), a companion page for
    presets on a computer, the 32 factory sounds refined.
 
 ## To find out
 
 - **CPU on an FM-1.** In fm1-emu (240 MHz), v0.2's render with reverb and delay takes 17 % of its time on VA and
   27 % at worst (ADDITIVE; MODAL 24 %, SWARM 22 %). GLOBAL shows the meter (SOUND CPU, from `plat_ticks24`), so the
-  real figure comes with the first FM-1. Paraphony is decided on that.
+  real figure comes with the first FM-1. (It came: 35 % at worst with one voice. v0.5 has 4.) Next: the 4-voice
+  figures on the FM-1, MODAL's above all.
 - **Factory sounds.** They need listening, on the FM-1's speaker and on headphones.

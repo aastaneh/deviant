@@ -263,7 +263,7 @@ static uint32_t rand_state = 0x9E3779B9u;
 static uint8_t lfo_restart;              /* a new attack: RETRIG KEY starts the LFO again */
 static uint8_t cyc_restart;              /* and the cycling envelope, in ENV and LOOP */
 static volatile uint8_t pc_pending;      /* a program change in, + 1, for the main loop */
-static volatile uint8_t gated;           /* the voice's gate is open */
+static volatile uint8_t gated;           /* a voice's gate is open */
 static volatile uint8_t arp_on;          /* the arpeggiator plays the notes held (patterns.c) */
 
 /* the main loop's notes (the keys) for the audio side: a single-producer queue */
@@ -290,7 +290,46 @@ static float vel_curve(uint32_t v)       /* 1..127 to 0..1, by GLOBAL VEL CURVE 
     return x;
 }
 
-static void voice_on(uint32_t note, uint32_t vel, int retrigger)   /* the keys', the arp's, the sequencer's */
+/* The voices. MONO and LEGATO play voice 0. POLY gives each key a voice of its own (vkey): a free one, else the
+ * one let go longest ago, else the oldest note's; the arp's and the sequencer's notes take one each too, so their
+ * releases ring on under the next (mono_v: the one playing now). */
+static uint8_t vnote[FPL_VOICES], vgate[FPL_VOICES], vkey[FPL_VOICES], mono_v;
+static uint32_t vage[FPL_VOICES], vclock;
+
+static int poly_mode(void) { return val[PR_VMODE] == 2; }
+
+static void gated_update(void)
+{
+    uint32_t v, g = 0;
+    for (v = 0; v < FPL_VOICES; v++)
+        g |= vgate[v];
+    gated = (uint8_t)g;
+}
+
+static uint32_t voice_pick(void)
+{
+    uint32_t v, best = 0, best_cls = 3, cls;
+    for (v = 0; v < FPL_VOICES; v++) {
+        cls = vgate[v] ? 2u : fpl_voice_busy(v) ? 1u : 0u;
+        if (cls < best_cls || (cls == best_cls && vage[v] - vage[best] > 0x80000000u)) {
+            best = v;
+            best_cls = cls;
+        }
+    }
+    return best;
+}
+
+static void voice_release(uint32_t v)
+{
+    if (!vgate[v])
+        return;
+    fpl_gate_off(v);
+    vgate[v] = 0;
+    vage[v] = ++vclock;
+    gated_update();
+}
+
+static void voice_start(uint32_t v, uint32_t note, uint32_t vel, int retrigger, int key)
 {
     note_vel = vel_curve(vel);
     last_vel = (uint8_t)vel;
@@ -302,20 +341,74 @@ static void voice_on(uint32_t note, uint32_t vel, int retrigger)   /* the keys',
         lfo_restart = 1;
         cyc_restart = 1;
     }
-    fpl_gate_on((float)note, note_vel, retrigger);
+    fpl_gate_on(v, (float)note, note_vel, retrigger);
+    vnote[v] = (uint8_t)note;
+    vgate[v] = 1;
+    vkey[v] = (uint8_t)key;
+    vage[v] = ++vclock;
     gated = 1;
+}
+
+static void voice_on(uint32_t note, uint32_t vel, int retrigger)   /* the keys' (MONO), the arp's, the sequencer's */
+{
+    if (!poly_mode())
+        mono_v = 0;
+    else if (retrigger || !vgate[mono_v] || vkey[mono_v]) {
+        if (!vkey[mono_v])
+            voice_release(mono_v);
+        mono_v = (uint8_t)voice_pick();
+    }
+    voice_start(mono_v, note, vel, retrigger, 0);
 }
 
 static void voice_off(void)
 {
-    fpl_gate_off();
-    gated = 0;
+    if (!vkey[mono_v])
+        voice_release(mono_v);
+}
+
+static void keys_release(void)           /* POLY: every voice a key holds */
+{
+    uint32_t v;
+    for (v = 0; v < FPL_VOICES; v++)
+        if (vkey[v])
+            voice_release(v);
+}
+
+static void voices_release(void)         /* all of them */
+{
+    uint32_t v;
+    for (v = 0; v < FPL_VOICES; v++)
+        voice_release(v);
+}
+
+static void poly_sync(void)              /* POLY: the voices, to the notes held (the newest FPL_VOICES) */
+{
+    uint32_t v, i, k, n = nheld > FPL_VOICES ? FPL_VOICES : nheld;
+    for (v = 0; v < FPL_VOICES; v++) {
+        if (!vgate[v] || !vkey[v])
+            continue;
+        for (i = nheld - n; i < nheld && held[i].note != vnote[v]; i++)
+            ;
+        if (i == nheld)
+            voice_release(v);
+    }
+    for (i = nheld - n; i < nheld; i++) {
+        for (k = 0; k < FPL_VOICES && !(vgate[k] && vkey[k] && vnote[k] == held[i].note); k++)
+            ;
+        if (k == FPL_VOICES)
+            voice_start(voice_pick(), held[i].note, held[i].vel, 1, 1);
+    }
 }
 
 static void sound_top(int retrigger)     /* the notes held, played (the arp, on, plays them its own way) */
 {
     if (arp_on)
         return;
+    if (poly_mode()) {
+        poly_sync();
+        return;
+    }
     if (!nheld) {
         voice_off();
         return;
@@ -344,6 +437,10 @@ static void note_on(uint32_t note, uint32_t vel)
             held_drop(i);
             break;
         }
+    if (poly_mode() && !arp_on)          /* the same key again: a new attack */
+        for (i = 0; i < FPL_VOICES; i++)
+            if (vgate[i] && vkey[i] && vnote[i] == note)
+                voice_release(i);
     if (nheld == HELD)
         held_drop(0);
     held[nheld].note = (uint8_t)note;
@@ -364,9 +461,9 @@ static void note_off(uint32_t note)
                 held[i].let_go = 1;
                 return;
             }
-            if (i + 1u == nheld) {
+            if (i + 1u == nheld || poly_mode()) {
                 held_drop(i);
-                sound_top(0);            /* back to the note under it, or the release */
+                sound_top(0);            /* back to the note under it, or the release (POLY: this note's) */
             } else {
                 held_drop(i);
             }
@@ -384,7 +481,9 @@ static void sustain_set(int on)
     for (i = nheld; i-- > 0;)
         if (held[i].let_go)
             held_drop(i);
-    if (!nheld)
+    if (poly_mode() && !arp_on)
+        poly_sync();
+    else if (!nheld)
         voice_off();
     else if (held[nheld - 1u].note != top)
         sound_top(0);
@@ -395,7 +494,7 @@ static void all_off(void)
     nheld = 0;
     sustain = 0;
     midi_press = 0.0f;
-    voice_off();
+    voices_release();
 }
 
 static void midi_cc(uint32_t cc, uint32_t v)
@@ -716,6 +815,7 @@ static void voice_params(uint32_t n)
     fpl.cutoff = (float)val[PR_CUTOFF] * (120.0f / 127.0f) + (pd == 3 ? press * 48.0f : 0.0f) + m[MD_CUTOFF];
     fpl.resonance = c01((float)val[PR_RES] / 127.0f + m[MD_RES]);
     fpl.level = c01(1.0f + m[MD_LEVEL]);
+    fpl.mix_gain = poly_mode() ? 0.6f : 1.0f;   /* (POLY: room for a chord before the output stage's clip) */
     fpl.key_track = pv(PR_KEYTRK) / 127.0f;
     fpl.fenv_amount = pv(PR_FENV) / 64.0f;
     fpl.fvel_amount = pv(PR_FVEL) / 127.0f;
@@ -759,6 +859,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t at, i;
     float gain = (float)master_q12 / 4096.0f;   /* MASTER, read once a block */
     uint32_t t0 = plat_ticks24(), pct;
+    static uint8_t vmode_was;
+    if (val[PR_VMODE] != vmode_was) {    /* MONO / LEGATO / POLY changed (or a preset did): the voices start over */
+        vmode_was = (uint8_t)val[PR_VMODE];
+        voices_release();
+        mono_v = 0;
+        sound_top(1);
+    }
     midi_in();
     keys_in();
     for (at = 0; at < n; at += FPL_BLOCK) {
@@ -952,7 +1059,7 @@ static void param_text(int p, char *b)
         }
         break;
     }
-    case F_VMODE: text_cpy(b, VMODE_NAME[v & 1]); break;
+    case F_VMODE: text_cpy(b, VMODE_NAME[v % 3]); break;
     case F_FTYPE: text_cpy(b, FTYPE_NAME[v % 3]); break;
     case F_HZ: {
         float hz = p_cut_hz(v);
@@ -2263,6 +2370,12 @@ int app_expect(const char *what, int *got)
         *got = ui.rec_step + 1;
     else if (!strcmp(what, "gated"))
         *got = gated;
+    else if (!strcmp(what, "voices")) {  /* how many voices are gated */
+        uint32_t v;
+        *got = 0;
+        for (v = 0; v < FPL_VOICES; v++)
+            *got += vgate[v];
+    }
     else if (!strcmp(what, "out_note"))  /* the arp's or the sequencer's note out over MIDI (-1: none) */
         *got = out_note;
     else if (!strcmp(what, "tick"))      /* the transport, in MIDI clocks */

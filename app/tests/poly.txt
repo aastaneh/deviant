@@ -1,0 +1,79 @@
+# POLY (MODE on the OSCILLATOR page, K4): a voice for each key, the oldest stolen, the pedal, back to MONO
+wait 2000
+tap EDIT
+wait 100
+expect page 1
+turn K4 2
+wait 30
+expect vmode 2
+# a chord: three voices
+midi USB 90 3C 64
+midi USB 90 40 64
+midi USB 90 43 64
+wait 300
+expect voices 3
+wav chord.wav
+wait 1000
+wavstop
+# one let go: two left
+midi USB 80 40 00
+wait 50
+expect voices 2
+# five held: four voices (the oldest stolen)
+midi USB 90 40 64
+midi USB 90 47 64
+midi USB 90 48 64
+wait 50
+expect voices 4
+midi USB 80 3C 00
+midi USB 80 40 00
+midi USB 80 43 00
+midi USB 80 47 00
+midi USB 80 48 00
+wait 50
+expect voices 0
+expect gated 0
+# the pedal keeps them; lifting it lets them go
+midi USB B0 40 7F
+midi USB 90 3C 64
+midi USB 90 43 64
+wait 50
+midi USB 80 3C 00
+midi USB 80 43 00
+wait 50
+expect voices 2
+midi USB B0 40 00
+wait 50
+expect voices 0
+# the same key twice: still one voice
+midi USB 90 3C 64
+wait 50
+midi USB 90 3C 64
+wait 50
+expect voices 1
+midi USB 80 3C 00
+wait 50
+expect voices 0
+# MONO with a chord held: one voice
+midi USB 90 3C 64
+midi USB 90 40 64
+wait 50
+expect voices 2
+turn K4 -2
+wait 50
+expect vmode 0
+expect voices 1
+midi USB 80 40 00
+midi USB 80 3C 00
+wait 50
+expect voices 0
+# the sequencer in POLY: one voice at a time, its releases ringing under the next
+turn K4 2
+wait 30
+expect vmode 2
+tap PLAY
+wait 1500
+expect voices <2
+tap PLAY
+wait 300
+expect gated 0

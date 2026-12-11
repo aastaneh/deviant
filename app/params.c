@@ -80,7 +80,7 @@ static const param_t PARAM[NPARAM] = {
     [PR_COARSE] = {"COARSE", "coarse", -24, 24, 0, F_SEMI, 20},
     [PR_FINE] = {"FINE", "fine", -50, 50, 0, F_CENT, 21},
     [PR_GLIDE] = {"GLIDE", "glide", 0, 127, 0, F_GLIDE, 5},
-    [PR_VMODE] = {"MODE", "vmode", 0, 1, 0, F_VMODE, 0},
+    [PR_VMODE] = {"MODE", "vmode", 0, 2, 0, F_VMODE, 0},
     [PR_BEND] = {"BEND", "bend", 1, 24, 2, F_SEMI, 0},
     [PR_FTYPE] = {"FILTER", "ftype", 0, 2, 0, F_FTYPE, 0},
     [PR_CUTOFF] = {"CUTOFF", "cutoff", 0, 127, 127, F_HZ, 74},
@@ -187,7 +187,7 @@ static const uint8_t GSCALE[NGSCALE][13] = {
     {7, 0, 2, 4, 5, 7, 9, 11}, {5, 0, 3, 5, 7, 10},       {5, 0, 2, 4, 7, 9},
     {6, 0, 2, 4, 6, 8, 10},    {12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
 
-static const char *const VMODE_NAME[2] = {"MONO", "LEGATO"};
+static const char *const VMODE_NAME[3] = {"MONO", "LEGATO", "POLY"};
 static const char *const FTYPE_NAME[3] = {"LP", "BP", "HP"};
 static const char *const AMODE_NAME[2] = {"ADSR", "LPG"};
 static const char *const PRESS_NAME[5] = {"OFF", "TIMBRE", "MORPH", "CUTOFF", "VIBRATO"};
@@ -258,7 +258,7 @@ typedef struct {
 } factory_t;
 
 static const factory_t FACTORY[] = {
-    {"SOFT SAW", {{PR_ENGINE, 0}, {PR_HARM, 70}, {PR_TIMB, 30}, {PR_CUTOFF, 80}, {PR_RES, 30}, {PR_FENV, 24},
+    {"SOFT SAW", {{PR_VMODE, 2}, {PR_ENGINE, 0}, {PR_HARM, 70}, {PR_TIMB, 30}, {PR_CUTOFF, 80}, {PR_RES, 30}, {PR_FENV, 24},
                   {PR_MD, 60}, {PR_AA, 10}, {PR_AR, 70}, {-1, 0}}},
     {"RUBBER BASS", {{PR_ENGINE, 0}, {PR_HARM, 20}, {PR_TIMB, 100}, {PR_COARSE, -12}, {PR_CUTOFF, 45}, {PR_RES, 70},
                      {PR_FENV, 40}, {PR_MD, 50}, {PR_AS, 90}, {PR_AR, 30}, {PR_GLIDE, 40}, {PR_VMODE, 1},
@@ -266,16 +266,16 @@ static const factory_t FACTORY[] = {
     {"FOLD LEAD", {{PR_ENGINE, 1}, {PR_HARM, 60}, {PR_TIMB, 80}, {PR_MORPH, 40}, {PR_GLIDE, 30}, {PR_VMODE, 1},
                    {PR_CUTOFF, 100}, {PR_DMIX, 35}, {PR_DTIME, 60}, {PR_XTYPE, 4}, {PR_XA, 55}, {PR_XB, 70},
                    {PR_XMIX, 90}, {-1, 0}}},
-    {"FM BELL", {{PR_ENGINE, 2}, {PR_HARM, 90}, {PR_TIMB, 70}, {PR_MORPH, 20}, {PR_AD, 95}, {PR_AS, 0},
+    {"FM BELL", {{PR_VMODE, 2}, {PR_ENGINE, 2}, {PR_HARM, 90}, {PR_TIMB, 70}, {PR_MORPH, 20}, {PR_AD, 95}, {PR_AS, 0},
                  {PR_AR, 95}, {PR_RMIX, 50}, {PR_RSIZE, 110}, {-1, 0}}},
-    {"GRAIN CHOIR", {{PR_ENGINE, 3}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 80}, {PR_AA, 70}, {PR_AR, 90},
+    {"GRAIN CHOIR", {{PR_VMODE, 2}, {PR_ENGINE, 3}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 80}, {PR_AA, 70}, {PR_AR, 90},
                      {PR_RMIX, 70}, {PR_RDECAY, 100}, {-1, 0}}},
     /* drawbars 16', 8', 5 1/3', 4' (the CHORDS engine's octave-and-fifth stack, its organ wave), no velocity, a
      * quick release, and a slow-Leslie wobble: the LFO at 6.5 Hz on pitch (about 15 cents) and level */
-    {"ORGAN", {{PR_ENGINE, 6}, {PR_HARM, 0}, {PR_TIMB, 0}, {PR_MORPH, 127}, {PR_AR, 40}, {PR_AVEL, 0},
+    {"ORGAN", {{PR_VMODE, 2}, {PR_ENGINE, 6}, {PR_HARM, 0}, {PR_TIMB, 0}, {PR_MORPH, 127}, {PR_AR, 40}, {PR_AVEL, 0},
                {PR_LRATE, 96}, {PR_M1S, MS_LFO}, {PR_M1D, MD_PITCH}, {PR_M1A, 5}, {PR_M2S, MS_LFO},
                {PR_M2D, MD_LEVEL}, {PR_M2A, 14}, {PR_RMIX, 30}, {PR_RSIZE, 70}, {-1, 0}}},
-    {"WAVE SWEEP", {{PR_ENGINE, 5}, {PR_HARM, 60}, {PR_TIMB, 20}, {PR_MORPH, 50}, {PR_CUTOFF, 70}, {PR_RES, 50},
+    {"WAVE SWEEP", {{PR_VMODE, 2}, {PR_ENGINE, 5}, {PR_HARM, 60}, {PR_TIMB, 20}, {PR_MORPH, 50}, {PR_CUTOFF, 70}, {PR_RES, 50},
                     {PR_FENV, 40}, {PR_MA, 80}, {PR_MD, 100}, {PR_MS, 40}, {PR_AA, 40}, {PR_LRATE, 30},
                     {PR_M1S, MS_LFO}, {PR_M1D, MD_MORPH}, {PR_M1A, 40}, {PR_XTYPE, 2}, {PR_XA, 30}, {PR_XB, 80},
                     {PR_XMIX, 100}, {-1, 0}}},
@@ -284,7 +284,7 @@ static const factory_t FACTORY[] = {
     {"VOWELS", {{PR_ENGINE, 7}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 30}, {PR_GLIDE, 25}, {PR_VMODE, 1},
                 {PR_RMIX, 40}, {PR_LSHAPE, LS_DRIFT}, {PR_LRATE, 55}, {PR_M1S, MS_LFO}, {PR_M1D, MD_TIMB},
                 {PR_M1A, 35}, {-1, 0}}},
-    {"SWARM PAD", {{PR_ENGINE, 8}, {PR_HARM, 80}, {PR_TIMB, 50}, {PR_MORPH, 60}, {PR_CUTOFF, 90}, {PR_AA, 85},
+    {"SWARM PAD", {{PR_VMODE, 2}, {PR_ENGINE, 8}, {PR_HARM, 80}, {PR_TIMB, 50}, {PR_MORPH, 60}, {PR_CUTOFF, 90}, {PR_AA, 85},
                    {PR_AR, 100}, {PR_RMIX, 80}, {PR_RSIZE, 120}, {PR_RDECAY, 105}, {PR_LSHAPE, LS_TRI},
                    {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 30}, {PR_XTYPE, 1},
                    {PR_XA, 35}, {PR_XB, 90}, {PR_XMIX, 90}, {-1, 0}}},
@@ -296,11 +296,11 @@ static const factory_t FACTORY[] = {
                     {PR_CUTOFF, 122}, {PR_LSHAPE, LS_DRIFT}, {PR_LRATE, 40}, {PR_M1S, MS_LFO}, {PR_M1D, MD_TIMB},
                     {PR_M1A, 30}, {PR_RMIX, 70}, {PR_RSIZE, 110}, {PR_RDECAY, 95}, {PR_DMIX, 30}, {PR_DTIME, 70},
                     {-1, 0}}},
-    {"PLUCKED", {{PR_ENGINE, 11}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 80}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 85},
+    {"PLUCKED", {{PR_VMODE, 2}, {PR_ENGINE, 11}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 80}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 85},
                  {PR_RMIX, 35}, {-1, 0}}},
-    {"MALLET", {{PR_ENGINE, 12}, {PR_HARM, 40}, {PR_TIMB, 60}, {PR_MORPH, 60}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
+    {"MALLET", {{PR_VMODE, 2}, {PR_ENGINE, 12}, {PR_HARM, 40}, {PR_TIMB, 60}, {PR_MORPH, 60}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
                 {PR_RMIX, 40}, {-1, 0}}},
-    {"PHASE KEYS", {{PR_ENGINE, 13}, {PR_HARM, 50}, {PR_TIMB, 50}, {PR_MORPH, 30}, {PR_AD, 80}, {PR_AS, 50},
+    {"PHASE KEYS", {{PR_VMODE, 2}, {PR_ENGINE, 13}, {PR_HARM, 50}, {PR_TIMB, 50}, {PR_MORPH, 30}, {PR_AD, 80}, {PR_AS, 50},
                     {PR_DMIX, 25}, {-1, 0}}},
     {"TERRAIN", {{PR_ENGINE, 14}, {PR_HARM, 60}, {PR_TIMB, 40}, {PR_MORPH, 70}, {PR_CUTOFF, 95}, {PR_RES, 40},
                  {PR_FENV, 20}, {PR_RMIX, 40}, {-1, 0}}},
@@ -316,7 +316,7 @@ static const factory_t FACTORY[] = {
     {"CYCLE PLUCK", {{PR_ENGINE, 6}, {PR_HARM, 60}, {PR_TIMB, 50}, {PR_CUTOFF, 60}, {PR_RES, 60}, {PR_CMODE, CM_LOOP},
                      {PR_CRISE, 20}, {PR_CFALL, 75}, {PR_M1S, MS_CYC}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 45}, {PR_M2S, MS_LFO},
                      {PR_M2D, NMD + 20}, {PR_M2A, 30}, {PR_DTIME, 70}, {PR_RMIX, 35}, {-1, 0}}},
-    {"PRESSURE PAD", {{PR_ENGINE, 5}, {PR_HARM, 40}, {PR_TIMB, 30}, {PR_AA, 75}, {PR_AR, 95}, {PR_CUTOFF, 70},
+    {"PRESSURE PAD", {{PR_VMODE, 2}, {PR_ENGINE, 5}, {PR_HARM, 40}, {PR_TIMB, 30}, {PR_AA, 75}, {PR_AR, 95}, {PR_CUTOFF, 70},
                       {PR_M1S, MS_PRESS}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 50}, {PR_M2S, MS_PRESS}, {PR_M2D, MD_MORPH},
                       {PR_M2A, 40}, {PR_M3S, MS_RANDOM}, {PR_M3D, MD_HARM}, {PR_M3A, 20}, {PR_RMIX, 60}, {-1, 0}}},
 };

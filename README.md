@@ -1,6 +1,6 @@
 # Deviant
 
-A playable synth for the **M-VAVE FM-1**, on sixteen synthesis engines after Mutable Instruments Plaits. Shape a
+A playable four-voice synth for the **M-VAVE FM-1**, on sixteen synthesis engines after Mutable Instruments Plaits. Shape a
 sound with a filter, two envelopes (or a low pass gate), an LFO, a cycling envelope, a mod matrix, an effect (chorus,
 phaser, flanger, drive or crush), a delay and a reverb. Keep it in one of 128 presets. Play it from the keys, with velocity and pressure, through its arpeggiator,
 from its own 64-step sequencer (recorded from the keys, or generated in a key), or from a sequencer over MIDI. The name is a nod to Arturia's MicroFreak, another digital synth built around Plaits oscillators.

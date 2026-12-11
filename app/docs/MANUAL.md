@@ -68,7 +68,14 @@ engines). The Plaits drum engines are left out.
 | SEL + | Pitch bend range (1–24 semitones) | | | |
 
 Glide slides from the note sounding to the next. Mode **MONO**: every note attacks. **LEGATO**: only a note that
-starts a phrase attacks; one played over a held note slides to it.
+starts a phrase attacks; one played over a held note slides to it. **POLY**: four voices, a note each, every one with
+its own filter and envelopes. A fifth note takes the voice of the oldest; letting a key go releases its own note
+(with glide, each voice slides from the note it played last). The arp and the sequencer play one note at a time in
+POLY too, but each note's release rings on under the next. The modulation is shared: the LFO, the cycling envelope
+and the matrix move every voice together, and VELOCITY, KEY and RANDOM are the newest note's.
+
+The factory presets made for chords are POLY: SOFT SAW, FM BELL, GRAIN CHOIR, ORGAN, WAVE SWEEP, SWARM PAD, PLUCKED,
+MALLET, PHASE KEYS and PRESSURE PAD.
 
 ### FILTER
 

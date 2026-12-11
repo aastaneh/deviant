@@ -238,6 +238,8 @@ static void pat_play(uint32_t note, uint32_t vel, int legato)
 static void pat_release(void)
 {
     pat_out(-1, 0);
+    if (poly_mode())
+        voice_off();                     /* (POLY: the keys' voices are their own) */
     if (nheld && !arp_on)
         sound_top(0);                    /* a note held over MIDI under it */
     else
@@ -443,6 +445,8 @@ static void transport_block(uint32_t n)
                     if (held[i].let_go)
                         held_drop(i);
             sound_top(1);
+        } else {
+            keys_release();              /* POLY: the arp plays them now */
         }
     }
     if (run && start_req) {              /* from the top */
