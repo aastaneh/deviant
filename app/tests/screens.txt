@@ -1,0 +1,21 @@
+# The manual's screenshots (app/docs/img): ./build.sh --host, then
+#   app/build/host/deviant_host app/tests/screens.txt app/docs/img
+wait 900
+tap PLAY
+wait 1500
+shot screen-sound.png
+tap SEQ
+wait 400
+shot screen-seq.png
+tap SEQ
+wait 400
+shot screen-groove.png
+tap SEQ
+wait 400
+shot screen-reverb.png
+tap SEQ
+wait 400
+shot screen-delay.png
+tap SEQ
+wait 400
+shot screen-menu.png

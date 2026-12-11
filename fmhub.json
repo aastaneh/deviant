@@ -1,15 +1,9 @@
 {
-  "what": "A generative Plaits voice: 16 Plaits-style engines, a low pass gate, a generative melody sequencer, black hole reverb and ping-pong delay. Continues FM-PLAITS by @narti_live.",
-  "displayname": "Deviant",
+  "what": "A generative Plaits voice: 16 Plaits-style engines through a low pass gate, played by a Sting-style generative melody sequencer, with a black hole reverb, a ping-pong delay and a random LFO. Continues FM-PLAITS by @narti_live.",
   "author": "Amin Astaneh",
-  "kinds": [
-    "synth"
-  ],
-  "devices": [
-    "m-vave-fm-1"
-  ],
-  "cheat": "https://github.com/OWNER/deviant/blob/main/MANUAL.md",
-  "color": "#FF7A00",
-  "sounds": "none",
-  "image": "docs/card.png"
+  "kinds": ["synth"],
+  "cheat": "https://github.com/aastaneh/deviant/blob/main/app/docs/MANUAL.md",
+  "image": "app/docs/img/screen-sound.png",
+  "color": "#FF7800",
+  "sounds": "none"
 }

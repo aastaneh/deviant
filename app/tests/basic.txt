@@ -1,0 +1,99 @@
+# Deviant in fm1-base's host simulator: ./build.sh --host, then
+#   app/build/host/deviant_host app/tests/basic.txt app/build/host
+# boot: a fresh FM-1 (no settings): the defaults and a new melody, stopped, on SOUND
+wait 900
+expect page 0
+expect running 0
+expect tempo 120
+expect notes >0
+expect dirty 0
+shot boot.png
+# PLAY: the sequencer runs on the internal clock, steps advance, the voice sounds
+tap PLAY
+wait 30
+expect running 1
+wav play.wav
+wait 2000
+wavstop
+expect peak_db_min -40
+expect step >-1
+shot sound.png
+# the engine (PRESET), the low pass gate (ALGORITHM), harmonics (K1): changes light SAVE
+turn PRESET 2
+wait 30
+expect engine 2
+turn ALGO 3
+wait 30
+expect lpg 15
+turn K1 1
+wait 30
+expect harmonics 46
+expect dirty 1
+# the pages: SEQ steps through them, HOME returns to SOUND
+tap SEQ
+wait 300
+expect page 1
+shot seq.png
+tap SEQ
+wait 300
+expect page 2
+shot groove.png
+tap SEQ
+wait 300
+expect page 3
+turn K1 5
+wait 30
+expect rev_mix 35
+shot reverb.png
+tap SEQ
+wait 300
+expect page 4
+shot delay.png
+tap SEQ
+wait 300
+expect page 5
+shot menu.png
+tap HOME
+wait 30
+expect page 0
+# a key sets the root: key 0 is F3 (F = 5)
+key 0 down
+wait 30
+key 0 up
+wait 30
+expect root 5
+# FX: a new melody; EDIT mutates; REC goes back
+tap FX
+wait 30
+expect notes >0
+tap EDIT
+wait 30
+tap REC
+wait 30
+# LFO and ARP toggle the random LFO and EVOLVE
+tap LFO
+wait 30
+expect lfo 1
+tap ARP
+wait 30
+expect evolve 1
+tap LFO
+tap ARP
+wait 30
+expect lfo 0
+expect evolve 0
+# tempo: SELECT, 30 .. 300
+turn SELECT 10
+wait 30
+expect tempo 130
+# SAVE keeps it all across a power cycle
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 900
+expect engine 2
+expect root 5
+expect tempo 130
+expect rev_mix 35
+expect dirty 0

@@ -1,0 +1,24 @@
+# Deviant's build settings (fm1-base tools/build.py)
+name = "DEVIANT"               # APP_NAME is in app.h; this names the build's files
+id_prefix = "FM-1_3384"        # package identity: dev FM-1_338400, releases FM-1_3384XXYYZZ (3384: DEVI on a phone keypad;
+                               # free in the hub's catalogue 2026-12-10)
+usb_manufacturer = "Deviant"
+usb_product = "DEVIANT FM-1"
+# the Plaits DSP (after FM-PLAITS): its own units at -O2; dsp/fpl_port.h stands in for M-VAVE's fm1.h
+o2 = ["dsp/fpl_voice.c", "dsp/fpl_fx.c", "dsp/fpl_seq.c"]
+include = ["dsp"]
+device_include = ["device_inc"]   # string.h for the freestanding firmware build
+words = "words.tsv"
+# No Bluetooth in the first build: the effects' lines take ~100 KB of the pool. ble_stack = "own" is the small way back.
+ble = false
+# the site (tools/make_site.py) and firmware.json, for firmware hubs (fm1-base docs/FIRMWARE-JSON.md)
+tagline = "a generative Plaits voice for the FM-1"
+repo = "https://github.com/aastaneh/deviant"
+licence = "GPL-3.0-only"
+credits = "Continues FM-PLAITS by @narti_live; synthesis after Mutable Instruments Plaits by Emilie Gillet (MIT). Built on fm1-base and felucca-bsp (MPL-2.0)."
+author = "Amin Astaneh"
+description = "A generative Plaits voice for the M-VAVE FM-1: sixteen Plaits-style synthesis engines through a low pass gate, played by a Sting-style generative melody sequencer, with a black hole reverb, a ping-pong delay and a random LFO."
+tags = ["synth"]
+install = "https://github.com/aastaneh/deviant/releases"
+site = "https://github.com/aastaneh/deviant"
+screenshot = "app/docs/img/screen-sound.png"

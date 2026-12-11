@@ -1,0 +1,64 @@
+# Deviant's MIDI in the host simulator: clock and transport in, notes and clock out
+wait 900
+# MIDI OUT on (MENU, K1 right): PLAY sends Start, clock and the melody on channel 1
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+wait 30
+expect page 5
+turn K1 1
+wait 30
+expect midi 1
+out
+tap PLAY
+wait 1000
+expect_out USB FA 00 00
+expect_out USB 90 39 78
+tap PLAY
+wait 100
+expect_out USB FC 00 00
+expect running 0
+# MIDI Start and clock in: the sender's clock runs the sequencer, its tempo shown (24 a quarter, 25 ms apart: 100 BPM; each "midi" line takes 2 ms)
+midi USB FA 00 00
+wait 5
+expect running 1
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+midi USB F8 00 00
+wait 23
+expect ext 1
+expect tempo >95
+expect tempo <105
+expect step >0
+shot ext.png
+# Stop: the transport stops; the clock gone, the internal tempo again
+midi USB FC 00 00
+wait 30
+expect running 0
+wait 700
+expect ext 0
+expect tempo 120
