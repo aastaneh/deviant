@@ -1,7 +1,9 @@
 {
-  "what": "A playable mono synth on 16 Plaits-style engines: filter, ADSR envelopes or a low pass gate, reverb and delay, arpeggiator, 64-step sequencer with GENERATE, 128 presets, velocity and pressure from the keys, full MIDI in and out.",
+  "what": "A playable four-voice synth on 16 Plaits-style engines: filter, ADSR envelopes or a low pass gate, LFO, cycling envelope and an 8-slot mod matrix, chorus/phaser/flanger/drive/crush, delay and reverb, arpeggiator, 64-step sequencer with GENERATE, 128 presets, velocity and pressure from the keys, full MIDI in and out.",
   "author": "Amin Astaneh",
-  "kinds": ["synth"],
+  "kinds": [
+    "synth"
+  ],
   "cheat": "https://github.com/aastaneh/deviant/blob/main/app/docs/MANUAL.md",
   "image": "app/docs/img/screen-home.png",
   "color": "#FF7800",
