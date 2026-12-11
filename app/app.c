@@ -793,6 +793,7 @@ void app_init(void)
  * unsaved edits, the clock running, the CPU high) are shared. Type: Rajdhani (build.sh) */
 static uint16_t acc1 = RGB(200, 240, 60), acc2 = RGB(128, 168, 38);
 #include "splash.c"                      /* the boot screen */
+#define SPLASH_MS 1600u                  /* how long it holds after the start (its animation settles by 1.25 s) */
 #define D_ACC acc1
 #define D_ACC2 acc2
 #define D_ALERT RGB(255, 61, 127)
@@ -819,6 +820,8 @@ static struct {
     uint8_t shift;                       /* SEL held: K1..K4's second row */
     uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..3) */
     uint32_t boot_until;                 /* the boot screen stays until then, or a button, a key or a knob */
+    uint32_t boot_frame;                 /* its last animation frame (splash_frame) */
+    uint8_t boot_frame0;                 /* splash_frame's first frame still to draw */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -1757,7 +1760,9 @@ void app_ui_init(void)
 {
     if (boot_hold) {                     /* a start: the boot screen a moment longer (app_frame) */
         boot_hold = 0;
-        ui.boot_until = plat_ms() + 1200u;
+        ui.boot_until = plat_ms() + SPLASH_MS;
+        ui.boot_frame = plat_ms() - 33u;
+        ui.boot_frame0 = 1;
         ui.last_key = -1;
         return;
     }
@@ -1771,15 +1776,6 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
     input();
-    if (ui.boot_until) {                 /* the boot screen, until its time is up or a hand on the panel */
-        if ((int32_t)(ui.boot_until - now) > 0 && !ui.btn && !ui.keys && !ui.msg_until) {
-            leds();
-            return;
-        }
-        ui.boot_until = 0;
-        lcd_fill(0, 0, 240, 240, C_BLACK);
-        ui.redraw = 1;
-    }
     if (pc_pending) {                    /* a program change in */
         char t[24];
         slot_load(pc_pending - 1u);
@@ -1790,6 +1786,21 @@ void app_frame(void)
         app_say("PRESET", t);
     }
     ui.dirty = (uint8_t)edits_differ();
+    if (ui.boot_until) {                 /* the boot screen, until its time is up or a hand on the panel (or a
+                                          * program change's message): the work above goes on, the pages wait */
+        if ((int32_t)(ui.boot_until - now) > 0 && !ui.btn && !ui.keys && !ui.msg_until) {
+            if (now - ui.boot_frame >= 33u) {    /* about 30 frames a second */
+                ui.boot_frame = now;
+                splash_frame(now - (ui.boot_until - SPLASH_MS), ui.boot_frame0);
+                ui.boot_frame0 = 0;
+            }
+            leds();
+            return;
+        }
+        ui.boot_until = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.redraw = 1;
+    }
     if (ui.msg_until && now >= ui.msg_until) {
         ui.msg_until = 0;
         ui.redraw = 1;

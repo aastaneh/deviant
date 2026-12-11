@@ -95,8 +95,10 @@ the clock running, the CPU high). Type: Rajdhani (SIL OFL, `app/fonts`, fm1-base
 Arturia's colours, type or graphics.
 
 The boot screen (`app/splash.c`) is the palette at full neon: DEVIANT in pixel letters with cyan and pink fringes and
-two glitch slices, a faint ASCII data rain behind, a striped sun into a violet perspective grid, scanlines. It stays
-about a second after the start, or until a button, a key or a knob.
+two glitch slices, a faint ASCII data rain behind, a striped sun into a violet perspective grid, scanlines. It animates:
+for about 1.25 s after the start the header types itself out and the logo glitches (fringes jittering, slices
+torn sideways, blocks of corrupted colour, a channel dropping out), dying down to the clean logo with one last
+twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled meanwhile.
 
 ## MIDI
 
