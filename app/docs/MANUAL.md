@@ -1,9 +1,17 @@
 # Deviant — manual
 
-A playable mono synth for the M-VAVE FM-1. Sixteen synthesis engines after Mutable Instruments **Plaits** go through
-a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**), then a black hole **reverb** and a
-ping-pong **delay**, with an **LFO**, a **cycling envelope** and a four-slot **mod matrix** to move it. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
-**MIDI** from a sequencer. Black screen, a colour for each section.
+A playable synth for the M-VAVE FM-1, mono or with **four voices**. Sixteen synthesis engines after Mutable
+Instruments **Plaits** go through a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**). Then
+come an **effect** (chorus, phaser, flanger, drive or crush), a ping-pong **delay** and a black hole **reverb**. An
+**LFO**, a **cycling envelope** and an eight-slot **mod matrix** move it. Keep a sound in one of **128 presets**.
+
+Play it:
+- from the keys, with velocity and pressure;
+- through the **arpeggiator**;
+- from the 64-step **sequencer**, which records from the keys or **generates** a pattern in a key;
+- over **MIDI**.
+
+Black screen, a colour for each section. This manual is for **v0.5**.
 
 The engines are C ports of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to Plaits, not a
 bit-exact copy.
@@ -14,7 +22,7 @@ bit-exact copy.
 
 | Control | What it does |
 |---|---|
-| **Keys** | Play. The last key pressed sounds (mono). Let it go and the note under it comes back, with no new attack. Velocity sets the level and can open the filter. Pressure goes where GLOBAL sends it. While a pattern plays, the keys transpose it (below) |
+| **Keys** | Play. In MONO and LEGATO (OSCILLATOR's MODE) the last key pressed sounds; let it go and the note under it comes back, with no new attack. In POLY each key sounds, up to four at once. Velocity sets the level and can open the filter. Pressure goes where GLOBAL sends it. While a pattern plays, the keys transpose it (below) |
 | **OCT− / OCT+** | The keys' octave, −3 to +3 |
 | **PRESETS** | Browse the presets: the next one loads at once. Unsaved edits are dropped: a `*` beside the name says there are some |
 | **ALGORITHM** | The engine (16) |
@@ -47,7 +55,7 @@ Each button opens its section's first page; press it again for the second.
 
 ### HOME
 
-The engine, a scope of the voice, the amp envelope's level and the note playing.
+The engine, a scope of the sound, the amp envelope's level and the note playing (in POLY, the newest note's).
 
 | | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
@@ -253,7 +261,9 @@ The FM-1's settings, not the preset's. They are kept when you leave these pages.
 |---|---|---|---|---|
 | | MIDI OUT: the keys, pressure, clock and Start / Stop | CLOCK: AUTO (follow a sender's) or INT (ignore it) | PROG CHG: program changes in load presets | LOCAL: OFF, the keys only send MIDI |
 
-These pages also show **SOUND CPU**: how much of its time the sound takes, now and at its peak (red from 80 %).
+These pages also show **SOUND CPU**: how much of its time the sound takes, now and at its peak (red from 80 %). Four
+voices held cost the most: MODAL (MALLET), with the low pass gate and the FLANGER, peaks in the high 60s % on an
+FM-1. SWARM and ADDITIVE come next, and the other engines take far less.
 
 ## Presets
 
@@ -265,6 +275,11 @@ sound with the filter open.
 - **Save over:** tap SAVE.
 - **Save as:** hold SAVE until the SAVE page opens. Turn PRESETS for the slot (the name of what is there is shown),
   K1 to move along the name, K2 to change a letter. Press SAVE to save, or HOME to leave without saving.
+- **Rename:** Save as, onto the preset's own slot (leave PRESETS where it is), with the new name. A name has up to 12
+  characters: capitals, digits, spaces and punctuation such as `- & . / :`.
+
+Saving writes the whole bank the slot is in: that bank keeps the factory sounds as they were then, so a later
+update's new versions of them reach only the banks you have not saved to.
 
 The preset loaded, the octave and the tempo are kept when you save, and the GLOBAL settings when you leave their
 pages, so Deviant starts where you left it.
@@ -308,12 +323,30 @@ it clock by clock; Stop stops it, Continue goes on from where it was.
 
 ## Saved data and other firmwares
 
-Deviant keeps its settings in Felucca's settings sectors (0xFC000), the presets in four banks (40, 40, 40 and 8) at
-0xD8000, 0xDA000, 0xD6000 and 0xD2000, and the patterns, with the ARP and GENERATE settings, at 0xD4000 (two 4 KiB sectors
-each, written whole and safely). It ignores what another firmware left there and
-starts from its factory presets. Saving overwrites those sectors: back up anything you want to keep before
-installing Deviant.
+Deviant keeps:
+- **Settings:** in Felucca's settings sectors (0xFC000).
+- **Presets:** in four banks (40, 40, 40 and 8 slots) at 0xD8000, 0xDA000, 0xD6000 and 0xD2000.
+- **Patterns:** with the ARP and GENERATE settings, at 0xD4000.
+
+Each takes two 4 KiB sectors, written whole and safely. Deviant reads only its own data. What another firmware left
+there is ignored, and Deviant starts from its factory presets.
+
+When you switch firmware (tested on an FM-1 for v0.5):
+
+- **Updating Deviant** keeps your presets, patterns and settings.
+- **Another fm1-base firmware** (tested with Bodhi) leaves them alone: they are all there when Deviant is installed
+  again. Deviant's settings take the place where such a firmware keeps its own, so it starts with its defaults when
+  it comes back. The panel's calibration is shared, and kept.
+- **M-VAVE's official firmware** (V15) erases them.
+
+Back up what you want to keep before you switch.
 
 ## Going back
 
-Any FM-1 firmware installer can put another firmware back, M-VAVE's original V15 included.
+Install another firmware the way you installed Deviant: from the FM-1 Firmware Hub (its "Back to official V15"
+button puts M-VAVE's V15 back), with `fm1_install.py`, or with another firmware's installer. Deviant starts the
+next firmware's update loader when asked.
+
+- **An install cut off:** the FM-1 waits in update mode. Plug it in again and install the same package: the write
+  is finished.
+- **If the FM-1 does not start at all:** hold OCT− while you switch it on. It then waits for an update over USB.
