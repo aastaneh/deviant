@@ -127,11 +127,12 @@ The LFO does nothing on its own: route it in the MATRIX.
 
 ### MATRIX
 
-Four slots, each a **source**, a **destination** and an **amount** (−63 to +63). K1 picks the slot; K2, K3 and K4 set
+Eight slots, each a **source**, a **destination** and an **amount** (−63 to +63). K1 picks the slot; K2, K3 and K4 set
 its source, destination and amount. Small amounts are fine (vibrato), the ends are full scale.
 
 The page is a grid: the sources down the side, the destinations across, and each slot a square in its cell, as big as
-its amount (yellow up, red down). The slot being set is outlined in orange and spelled out under the grid. The last
+its amount (cyan up, pink down). The numbered squares under the grid show which slots are in use; the slot being
+set is lit, outlined in the grid and spelled out below. The last
 column, **ASN**, holds every assignable destination (below).
 
 | Sources | |
@@ -276,11 +277,12 @@ it clock by clock; Stop stops it, Continue goes on from where it was.
 | 71 | Resonance | 91 / 92 | Reverb mix / delay mix |
 | 22 | LFO rate | 23 | LFO shape |
 | 24–27 | Matrix amounts, slots 1–4 | 28 / 29 | Cycling envelope rise / fall |
+| 102–105 | Matrix amounts, slots 5–8 | | |
 
 ## Saved data and other firmwares
 
-Deviant keeps its settings in Felucca's settings sectors (0xFC000), the presets in three banks (48, 48 and 32) at
-0xD8000, 0xDA000 and 0xD6000, and the patterns, with the ARP and GENERATE settings, at 0xD4000 (two 4 KiB sectors
+Deviant keeps its settings in Felucca's settings sectors (0xFC000), the presets in four banks (40, 40, 40 and 8) at
+0xD8000, 0xDA000, 0xD6000 and 0xD2000, and the patterns, with the ARP and GENERATE settings, at 0xD4000 (two 4 KiB sectors
 each, written whole and safely). It ignores what another firmware left there and
 starts from its factory presets. Saving overwrites those sectors: back up anything you want to keep before
 installing Deviant.

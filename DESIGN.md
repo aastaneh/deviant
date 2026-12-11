@@ -21,7 +21,7 @@ Decided 2026-12-10:
        ▲              ▲            ▲
        └── pitch, glide, bend      └── amp envelope, velocity
                       └── mod envelope, key tracking, velocity
-    (v0.3: LFO and a 4-slot mod matrix: velocity, pressure, mod wheel, LFO, mod envelope → any of these)
+    (v0.3: LFO and a mod matrix, 8 slots from v0.4: velocity, pressure, mod wheel, LFO, mod envelope → any of these)
 
 - **Engine:** today's 16 (VA … CHIPTUNE), with HARMONICS, TIMBRE, MORPH. Pitch: coarse (±24 semitones), fine
   (±50 cents), glide, pitch bend (range in GLOBAL).
@@ -82,7 +82,7 @@ Decided 2026-12-10, building it:
 
 - **PLAY plays the sequencer** unless the arp is on: no sequencer mode to choose. An empty pattern runs the clock
   alone, as PLAY did before. The arp and the sequencer take turns (ARP on stops the pattern, REC turns ARP off).
-- **16 patterns** of up to 64 steps, not tied to presets (a preset is 80 bytes; 128 patterns would not fit the
+- **16 patterns** of up to 64 steps, not tied to presets (a preset is 96 bytes; 128 patterns would not fit the
   store). A step is a note, a velocity and a tie (legato into the next, with the preset's glide); a pattern has its
   length, rate (1/4 … 1/32, triplets), swing (50–75 %) and gate. One store object, `OBJ_PLAY` at 0xD4000
   (2.2 KB), with the ARP and GENERATE values. Saved by itself 2.5 s after a change, but only once nothing plays: an
@@ -148,13 +148,16 @@ twitch; it holds to 1.6 s, or until a button, a key or a knob. MIDI is handled m
 
 ## Presets
 
-- A preset is one record of 80 bytes: a name (12 characters), a count, a layout byte, and up to 64 values, one byte
+- A preset is one record of 96 bytes: a name (12 characters), a count, a layout byte, and up to 80 values, one byte
   each (value minus its lowest), in the order of `app/params.c`. The count says how many values a build saved: a later build
   reads an older preset and gives the values it added their defaults. So parameters are only ever added, at the end.
-  v0.3 uses 53 of the 64. (v0.2's 60-byte record had room for 48: too few for the LFO and the matrix. It changed
-  before any release, and a v0.2 record is not read.)
-- 128 slots in three fm1-base store objects (`OBJ_BANK0..2`: 48, 48 and 32 presets; 48 x 80 bytes is the store's most
-  per object), at 0xD8000, 0xDA000 and 0xD6000. Saving a preset writes its bank whole, torn-write safe (A/B sectors).
+  v0.4 uses 65 of the 80, leaving 15 for what comes later. (v0.2's record was 60 bytes and v0.3's 80; each grew before
+  any release, and an older record is not read: its layout byte differs.)
+- 128 slots in four fm1-base store objects (`OBJ_BANK0..3`: 40, 40, 40 and 8 presets; 40 x 96 bytes is the store's
+  most per object), at 0xD8000, 0xDA000, 0xD6000 and 0xD2000. Saving a preset writes its bank whole, torn-write safe
+  (A/B sectors).
+- **The matrix has 8 slots** (decided 2026-12-10, before the first flash): slots 1–4 where v0.3 put them, 5–8 at the
+  end of the table (`MSLOT_P`). Their amounts take CCs 24–27 and 102–105.
 - Factory presets live in the code (`params.c`) until a bank is first saved. v0.3 has 21, at least one for each engine;
   the aim is about 32, designed by ear. A blank slot loads INIT.
 - The global settings (MIDI channel, pressure destination, tune …) are a separate record, kept apart from the presets.

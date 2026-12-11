@@ -55,6 +55,22 @@ expect m2a 63
 expect lfo_span >-5000
 wait 1000
 expect lfo_span >1500
+# slot 8 (v0.4): WHEEL > PITCH all the way down (CC 105): it undoes slot 1's
+turn K1 6
+wait 30
+expect mslot 8
+turn K2 5
+wait 30
+expect m8s 5
+expect m8d 0
+midi USB B0 69 00
+wait 30
+expect m8a -63
+midi USB B0 01 7F
+wait 100
+expect mod_pitch 0
+midi USB B0 01 00
+wait 50
 # RETRIG KEY: a new note starts the LFO's cycle again
 tap LFO
 wait 100
@@ -76,6 +92,8 @@ wait 900
 expect m1s 5
 expect m1a 63
 expect m2d 4
+expect m8s 5
+expect m8a -63
 expect lsync 1
 expect lretrig 1
 expect lrate 58

@@ -46,6 +46,10 @@ turn K1 1
 turn K2 8
 turn K3 28
 turn K4 -40 20
+turn K1 2
+turn K2 2
+turn K3 6
+turn K4 25 20
 wait 300
 shot screen-matrix.png
 tap ENV

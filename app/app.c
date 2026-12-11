@@ -22,10 +22,11 @@ _Static_assert(APP_BLOCK == FPL_BLOCK, "app.h APP_BLOCK and dsp/fpl_port.h FPL_B
 
 #define SR 44100u
 #define NSLOTS 128
-#define BANK_SLOTS 48                    /* presets in a bank object: 48 x 80 bytes is PLAT_STORE_MAX */
-#define NBANKS 3                         /* 48 + 48 + 32 */
+#define BANK_SLOTS 40                    /* presets in a bank object: 40 x 96 bytes is PLAT_STORE_MAX */
+#define NBANKS 4                         /* 40 + 40 + 40 + 8 */
+static const uint8_t BANK_OBJ[NBANKS] = {OBJ_BANK0, OBJ_BANK1, OBJ_BANK2, OBJ_BANK3};
 #define NAME_LEN 12
-#define PRESET_MAGIC 0xD3u               /* a record of this layout (v0.3); v0.2's (60 bytes) never had it */
+#define PRESET_MAGIC 0xD4u               /* a record of this layout (v0.4: 96 bytes); v0.3's (80, 0xD3) is not read */
 
 /* --------------------------------------------------------------- values --- */
 static volatile int16_t val[NPARAM];     /* the live values: the edit buffer (0 .. NPR-1), then the global settings */
@@ -119,7 +120,7 @@ static void banks_load(void)
     uint32_t b, s;
     for (b = 0; b < NBANKS; b++) {
         int len = (int)(bank_slots(b) * sizeof(preset_t)),
-            n = plat_store_size(OBJ_BANK0 + b) == len ? plat_store_load(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], (uint32_t)len)
+            n = plat_store_size(BANK_OBJ[b]) == len ? plat_store_load(BANK_OBJ[b], &bank[b * BANK_SLOTS], (uint32_t)len)
                                                       : -1;
         for (s = 0; s < bank_slots(b); s++) {
             const preset_t *r = &bank[b * BANK_SLOTS + s];
@@ -167,7 +168,7 @@ static int slot_save(uint32_t s)         /* the edit buffer into slot s, and its
         v[i] = val[i];
     preset_put(&bank[s], ed_name, v);
     slot = (uint8_t)s;
-    return plat_store_save(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], bank_slots(b) * sizeof(preset_t));
+    return plat_store_save(BANK_OBJ[b], &bank[b * BANK_SLOTS], bank_slots(b) * sizeof(preset_t));
 }
 
 /* ------------------------------------------------------------ settings --- */
@@ -674,8 +675,8 @@ static void mod_matrix(float *m, float press)
     for (i = 0; i < NPR; i++)
         add[i] = 0.0f;
     for (i = 0; i < NSLOT_MOD; i++) {
-        int src = val[PR_M1S + 3 * i], dst = val[PR_M1D + 3 * i];
-        float a = (float)val[PR_M1A + 3 * i] / 63.0f;
+        int src = val[MSLOT_P(i)], dst = val[MSLOT_P(i) + 1];
+        float a = (float)val[MSLOT_P(i) + 2] / 63.0f;
         if (src == MS_WHEEL)
             wheel_routed = 1;
         if (src == MS_OFF || dst < 0 || dst >= NMDST || a == 0.0f)
@@ -827,7 +828,7 @@ static struct {
     uint8_t dirty;
     uint8_t redraw;
     uint8_t shift;                       /* SEL held: K1..K4's second row */
-    uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..3) */
+    uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..7) */
     uint32_t boot_until;                 /* the boot screen stays until then, or a button, a key or a knob */
     uint32_t boot_frame;                 /* its last animation frame (splash_frame) */
     uint8_t rec;                         /* REC: the keys write into the pattern */
@@ -1058,7 +1059,7 @@ static int knob_param(uint32_t k)        /* the parameter on knob k now (-1: non
     const page_t *pg = &PAGE[ui.page];
     int p = ui.shift ? pg->s[k] : pg->k[k];
     if (ui.page == PG_MATRIX && p >= 0)
-        p += 3 * ui.mslot;               /* the slot's own */
+        p += MSLOT_P(ui.mslot) - PR_M1S; /* the slot's own */
     return p;
 }
 
@@ -1706,7 +1707,7 @@ static void page_matrix(void)
             cv_rect(GRID_X + c * GRID_W + 1, GRID_Y + r * GRID_H + 1, GRID_W - 2, GRID_H - 2, D_CELL);
     }
     for (i = 0; i < NSLOT_MOD; i++) {    /* the routes */
-        int s = val[PR_M1S + 3 * i], d = val[PR_M1D + 3 * i], a = val[PR_M1A + 3 * i];
+        int s = val[MSLOT_P(i)], d = val[MSLOT_P(i) + 1], a = val[MSLOT_P(i) + 2];
         int32_t x, y, w, h;
         if (s == MS_OFF)
             continue;
@@ -1726,14 +1727,14 @@ static void page_matrix(void)
             cv_rect(x + (GRID_W - w) / 2, y + (GRID_H - h) / 2, w, h, a > 0 ? D_ACC : D_ALERT);
     }
     for (i = 0; i < NSLOT_MOD; i++) {    /* the slots: which is which, the one being set in orange */
-        int s = val[PR_M1S + 3 * i];
+        int s = val[MSLOT_P(i)];
         n[0] = (char)('1' + i);
         n[1] = 0;
-        cv_rect(8 + i * 20, 116, 16, 16, (uint32_t)i == ui.mslot ? D_ACC2 : s == MS_OFF ? D_CELL : D_DIM);
-        cv_text(13 + i * 20, 117, &FONT_XS, n, (uint32_t)i == ui.mslot ? C_BLACK : D_INK);
+        cv_rect(8 + i * 15, 116, 13, 16, (uint32_t)i == ui.mslot ? D_ACC2 : s == MS_OFF ? D_CELL : D_DIM);
+        cv_text(11 + i * 15, 118, &FONT_T, n, (uint32_t)i == ui.mslot ? C_BLACK : D_INK);
     }
     {
-        int s = val[PR_M1S + 3 * ui.mslot], d = val[PR_M1D + 3 * ui.mslot], a = val[PR_M1A + 3 * ui.mslot];
+        int s = val[MSLOT_P(ui.mslot)], d = val[MSLOT_P(ui.mslot) + 1], a = val[MSLOT_P(ui.mslot) + 2];
         if (s == MS_OFF)
             text_cpy(t, "OFF");
         else {
@@ -1744,9 +1745,8 @@ static void page_matrix(void)
             signed_text(a, n);
             text_cat(t, n);
         }
-        cv_text(94, 117, &FONT_XS, t, s == MS_OFF ? D_DIM : D_ACC);
+        cv_text(8, 136, &FONT_XS, t, s == MS_OFF ? D_DIM : D_ACC);
     }
-    cv_text(8, 138, &FONT_T, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
 }
 
 static void page_cyc(void)               /* the cycling envelope's shape, and where it is */

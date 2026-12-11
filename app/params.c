@@ -18,6 +18,8 @@ enum {
     PR_LSHAPE, PR_LRATE, PR_LSYNC, PR_LRETRIG,
     PR_M1S, PR_M1D, PR_M1A, PR_M2S, PR_M2D, PR_M2A, PR_M3S, PR_M3D, PR_M3A, PR_M4S, PR_M4D, PR_M4A,
     PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD,
+    /* v0.4: matrix slots 5..8 */
+    PR_M5S, PR_M5D, PR_M5A, PR_M6S, PR_M6D, PR_M6A, PR_M7S, PR_M7D, PR_M7A, PR_M8S, PR_M8D, PR_M8A,
     NPR,
     /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
     GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
@@ -31,7 +33,7 @@ enum {
     NPARAM
 };
 #define NGL (GL_END - NPR)
-#define PRESET_BYTES 64u                 /* room in the record: NPR may grow to this */
+#define PRESET_BYTES 80u                 /* room in the record: NPR may grow to this (v0.4: 65 of 80) */
 _Static_assert(NPR <= PRESET_BYTES, "a preset record holds PRESET_BYTES parameters");
 
 /* how a value reads on the screen (param_text) */
@@ -39,8 +41,9 @@ enum { F_NUM, F_SIGNED, F_ENGINE, F_SEMI, F_CENT, F_TIME, F_GLIDE, F_VMODE, F_FT
        F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST, F_CMODE,
        F_ARPMODE, F_SDIV, F_PCT100, F_ROOT, F_SCALE };
 
-/* the mod matrix: 4 slots of source, destination and amount */
-#define NSLOT_MOD 4
+/* the mod matrix: 8 slots of source, destination and amount (1..4, then 5..8 further on in the table) */
+#define NSLOT_MOD 8
+#define MSLOT_P(i) ((i) < 4 ? PR_M1S + 3 * (i) : PR_M5S + 3 * ((i) - 4))   /* slot i's source; + 1, + 2 */
 enum { MS_OFF, MS_LFO, MS_MODENV, MS_VEL, MS_PRESS, MS_WHEEL, MS_KEY, MS_RANDOM, MS_CYC, NMS };
 static const char *const MSRC_NAME[NMS] = {"OFF",   "LFO", "MOD ENV", "VELOCITY", "PRESSURE",
                                            "WHEEL", "KEY", "RANDOM",  "CYC ENV"};
@@ -120,6 +123,18 @@ static const param_t PARAM[NPARAM] = {
     [PR_CRISE] = {"RISE", "crise", 0, 127, 40, F_TIME, 28},
     [PR_CFALL] = {"FALL", "cfall", 0, 127, 70, F_TIME, 29},
     [PR_CHOLD] = {"HOLD", "chold", 0, 127, 0, F_TIME, 0},
+    [PR_M5S] = {"SOURCE", "m5s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M5D] = {"DEST", "m5d", 0, NMDST - 1, 0, F_MDST, 0},
+    [PR_M5A] = {"AMOUNT", "m5a", -63, 63, 0, F_SIGNED, 102},
+    [PR_M6S] = {"SOURCE", "m6s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M6D] = {"DEST", "m6d", 0, NMDST - 1, 0, F_MDST, 0},
+    [PR_M6A] = {"AMOUNT", "m6a", -63, 63, 0, F_SIGNED, 103},
+    [PR_M7S] = {"SOURCE", "m7s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M7D] = {"DEST", "m7d", 0, NMDST - 1, 0, F_MDST, 0},
+    [PR_M7A] = {"AMOUNT", "m7a", -63, 63, 0, F_SIGNED, 104},
+    [PR_M8S] = {"SOURCE", "m8s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M8D] = {"DEST", "m8d", 0, NMDST - 1, 0, F_MDST, 0},
+    [PR_M8A] = {"AMOUNT", "m8a", -63, 63, 0, F_SIGNED, 105},
     [GL_CH] = {"MIDI CH", "ch", 0, 16, 0, F_CH, 0},
     [GL_PRESS] = {"PRESSURE", "press", 0, 4, 1, F_PRESS, 0},
     [GL_VCURVE] = {"VEL CRV", "vcurve", 0, 2, 1, F_CURVE, 0},
@@ -207,7 +222,7 @@ static const page_t PAGE[NPAGES] = {
     [PG_GLOBAL] = {"GLOBAL", {GL_CH, GL_PRESS, GL_VCURVE, GL_TUNE}, {-1, -1, -1, -1}},
     [PG_MIDI] = {"MIDI", {GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL}, {-1, -1, -1, -1}},
     [PG_LFO] = {"LFO", {PR_LSHAPE, PR_LRATE, PR_LSYNC, PR_LRETRIG}, {-1, -1, -1, -1}},
-    /* MATRIX: K1 picks the slot (app.c), K2..K4 its source, destination and amount: slot 1's here, + 3 a slot */
+    /* MATRIX: K1 picks the slot (app.c), K2..K4 its source, destination and amount: slot 1's here (MSLOT_P) */
     [PG_MATRIX] = {"MATRIX", {-1, PR_M1S, PR_M1D, PR_M1A}, {-1, -1, -1, -1}},
     [PG_CYC] = {"CYC ENV", {PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD}, {-1, -1, -1, -1}},
     [PG_ARP] = {"ARP", {PL_AMODE, PL_AOCT, PL_ARATE, PL_AGATE}, {PL_AHOLD, PL_ASWING, -1, -1}},
