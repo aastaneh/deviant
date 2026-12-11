@@ -17,6 +17,7 @@ enum {
     /* v0.3 */
     PR_LSHAPE, PR_LRATE, PR_LSYNC, PR_LRETRIG,
     PR_M1S, PR_M1D, PR_M1A, PR_M2S, PR_M2D, PR_M2A, PR_M3S, PR_M3D, PR_M3A, PR_M4S, PR_M4D, PR_M4A,
+    PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD,
     NPR,
     /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
     GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
@@ -28,7 +29,26 @@ _Static_assert(NPR <= PRESET_BYTES, "a preset record holds PRESET_BYTES paramete
 
 /* how a value reads on the screen (param_text) */
 enum { F_NUM, F_SIGNED, F_ENGINE, F_SEMI, F_CENT, F_TIME, F_GLIDE, F_VMODE, F_FTYPE, F_HZ, F_PCT, F_AMODE, F_RDECAY,
-       F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST };
+       F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK, F_LSHAPE, F_LRATE, F_RETRIG, F_MSRC, F_MDST, F_CMODE };
+
+/* the mod matrix: 4 slots of source, destination and amount */
+#define NSLOT_MOD 4
+enum { MS_OFF, MS_LFO, MS_MODENV, MS_VEL, MS_PRESS, MS_WHEEL, MS_KEY, MS_RANDOM, MS_CYC, NMS };
+static const char *const MSRC_NAME[NMS] = {"OFF",   "LFO", "MOD ENV", "VELOCITY", "PRESSURE",
+                                           "WHEEL", "KEY", "RANDOM",  "CYC ENV"};
+/* destinations: eight fixed ones, then any of these preset parameters (ASSIGN), across their whole range */
+enum { MD_PITCH, MD_HARM, MD_TIMB, MD_MORPH, MD_CUTOFF, MD_RES, MD_LEVEL, MD_LRATE, NMD };
+static const char *const MDST_NAME[NMD] = {"PITCH", "HARMONIC", "TIMBRE", "MORPH", "CUTOFF", "RESO", "LEVEL", "LFO RATE"};
+static const struct { int8_t p; const char *name; } MODP[] = {
+    {PR_GLIDE, "GLIDE"},    {PR_FINE, "FINE"},       {PR_KEYTRK, "KEY TRK"},  {PR_FENV, "ENV AMT"},
+    {PR_FVEL, "VEL>CUT"},   {PR_AA, "AMP ATK"},      {PR_AD, "AMP DEC"},      {PR_AS, "AMP SUS"},
+    {PR_AR, "AMP REL"},     {PR_MA, "MOD ATK"},      {PR_MD, "MOD DEC"},      {PR_MS, "MOD SUS"},
+    {PR_MR, "MOD REL"},     {PR_CRISE, "CYC RISE"},  {PR_CFALL, "CYC FALL"},  {PR_CHOLD, "CYC HOLD"},
+    {PR_RMIX, "REV MIX"},   {PR_RSIZE, "REV SIZE"},  {PR_RDECAY, "REV DEC"},  {PR_RTONE, "REV TONE"},
+    {PR_DMIX, "DLY MIX"},   {PR_DTIME, "DLY TIME"},  {PR_DFB, "DLY FB"},
+};
+#define NMODP ((int)(sizeof MODP / sizeof MODP[0]))
+#define NMDST (NMD + NMODP)
 
 typedef struct {
     const char *label;                   /* on the knob row (8 characters at most) */
@@ -76,18 +96,22 @@ static const param_t PARAM[NPARAM] = {
     [PR_LRATE] = {"RATE", "lrate", 0, 127, 64, F_LRATE, 22},
     [PR_LSYNC] = {"SYNC", "lsync", 0, 1, 0, F_ONOFF, 0},
     [PR_LRETRIG] = {"RETRIG", "lretrig", 0, 1, 0, F_RETRIG, 0},
-    [PR_M1S] = {"SOURCE", "m1s", 0, 7, 0, F_MSRC, 0},
-    [PR_M1D] = {"DEST", "m1d", 0, 7, 0, F_MDST, 0},
+    [PR_M1S] = {"SOURCE", "m1s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M1D] = {"DEST", "m1d", 0, NMDST - 1, 0, F_MDST, 0},
     [PR_M1A] = {"AMOUNT", "m1a", -63, 63, 0, F_SIGNED, 24},
-    [PR_M2S] = {"SOURCE", "m2s", 0, 7, 0, F_MSRC, 0},
-    [PR_M2D] = {"DEST", "m2d", 0, 7, 0, F_MDST, 0},
+    [PR_M2S] = {"SOURCE", "m2s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M2D] = {"DEST", "m2d", 0, NMDST - 1, 0, F_MDST, 0},
     [PR_M2A] = {"AMOUNT", "m2a", -63, 63, 0, F_SIGNED, 25},
-    [PR_M3S] = {"SOURCE", "m3s", 0, 7, 0, F_MSRC, 0},
-    [PR_M3D] = {"DEST", "m3d", 0, 7, 0, F_MDST, 0},
+    [PR_M3S] = {"SOURCE", "m3s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M3D] = {"DEST", "m3d", 0, NMDST - 1, 0, F_MDST, 0},
     [PR_M3A] = {"AMOUNT", "m3a", -63, 63, 0, F_SIGNED, 26},
-    [PR_M4S] = {"SOURCE", "m4s", 0, 7, 0, F_MSRC, 0},
-    [PR_M4D] = {"DEST", "m4d", 0, 7, 0, F_MDST, 0},
+    [PR_M4S] = {"SOURCE", "m4s", 0, NMS - 1, 0, F_MSRC, 0},
+    [PR_M4D] = {"DEST", "m4d", 0, NMDST - 1, 0, F_MDST, 0},
     [PR_M4A] = {"AMOUNT", "m4a", -63, 63, 0, F_SIGNED, 27},
+    [PR_CMODE] = {"MODE", "cmode", 0, 2, 0, F_CMODE, 0},
+    [PR_CRISE] = {"RISE", "crise", 0, 127, 40, F_TIME, 28},
+    [PR_CFALL] = {"FALL", "cfall", 0, 127, 70, F_TIME, 29},
+    [PR_CHOLD] = {"HOLD", "chold", 0, 127, 0, F_TIME, 0},
     [GL_CH] = {"MIDI CH", "ch", 0, 16, 0, F_CH, 0},
     [GL_PRESS] = {"PRESSURE", "press", 0, 4, 1, F_PRESS, 0},
     [GL_VCURVE] = {"VEL CRV", "vcurve", 0, 2, 1, F_CURVE, 0},
@@ -107,12 +131,8 @@ static const char *const CLOCK_NAME[2] = {"AUTO", "INT"};
 enum { LS_SINE, LS_TRI, LS_SAW, LS_SQUARE, LS_SH, LS_DRIFT };
 static const char *const LSHAPE_NAME[6] = {"SINE", "TRI", "SAW", "SQUARE", "S&H", "DRIFT"};
 static const char *const RETRIG_NAME[2] = {"FREE", "KEY"};
-/* the mod matrix: 4 slots of source, destination and amount */
-#define NSLOT_MOD 4
-enum { MS_OFF, MS_LFO, MS_MODENV, MS_VEL, MS_PRESS, MS_WHEEL, MS_KEY, MS_RANDOM, NMS };
-static const char *const MSRC_NAME[NMS] = {"OFF", "LFO", "MOD ENV", "VELOCITY", "PRESSURE", "WHEEL", "KEY", "RANDOM"};
-enum { MD_PITCH, MD_HARM, MD_TIMB, MD_MORPH, MD_CUTOFF, MD_RES, MD_LEVEL, MD_LRATE, NMD };
-static const char *const MDST_NAME[NMD] = {"PITCH", "HARMONIC", "TIMBRE", "MORPH", "CUTOFF", "RESO", "LEVEL", "LFO RATE"};
+enum { CM_ENV, CM_LOOP, CM_RUN };
+static const char *const CMODE_NAME[3] = {"ENV", "LOOP", "RUN"};
 /* the LFO's synced rates: one cycle in quarter notes */
 #define NLDIV 12
 static const char *const LDIV_NAME[NLDIV] = {"8 BARS", "4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/4T", "1/8", "1/8T",
@@ -127,8 +147,8 @@ static const float DIV_Q[NDIV] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375
                                   4.0f / 3.0f, 1.5f, 2.0f};
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_HOME, PG_OSC, PG_FILTER, PG_AMP, PG_MOD, PG_REVERB, PG_DELAY, PG_GLOBAL, PG_MIDI, PG_LFO, PG_MATRIX, PG_SAVE,
-       NPAGES };
+enum { PG_HOME, PG_OSC, PG_FILTER, PG_AMP, PG_MOD, PG_REVERB, PG_DELAY, PG_GLOBAL, PG_MIDI, PG_LFO, PG_MATRIX, PG_CYC,
+       PG_SAVE, NPAGES };
 typedef struct {
     const char *name;
     int8_t k[4], s[4];                   /* the parameters on K1..K4, and with SEL held (-1: none) */
@@ -146,6 +166,7 @@ static const page_t PAGE[NPAGES] = {
     [PG_LFO] = {"LFO", {PR_LSHAPE, PR_LRATE, PR_LSYNC, PR_LRETRIG}, {-1, -1, -1, -1}},
     /* MATRIX: K1 picks the slot (app.c), K2..K4 its source, destination and amount: slot 1's here, + 3 a slot */
     [PG_MATRIX] = {"MATRIX", {-1, PR_M1S, PR_M1D, PR_M1A}, {-1, -1, -1, -1}},
+    [PG_CYC] = {"CYC ENV", {PR_CMODE, PR_CRISE, PR_CFALL, PR_CHOLD}, {-1, -1, -1, -1}},
     [PG_SAVE] = {"SAVE", {-1, -1, -1, -1}, {-1, -1, -1, -1}},
 };
 
@@ -201,6 +222,9 @@ static const factory_t FACTORY[] = {
     {"S&H BLIPS", {{PR_ENGINE, 2}, {PR_HARM, 70}, {PR_TIMB, 50}, {PR_LSHAPE, LS_SH}, {PR_LSYNC, 1}, {PR_LRATE, 90},
                    {PR_M1S, MS_LFO}, {PR_M1D, MD_TIMB}, {PR_M1A, 50}, {PR_M2S, MS_LFO}, {PR_M2D, MD_CUTOFF},
                    {PR_M2A, 25}, {PR_DMIX, 40}, {PR_DTIME, 70}, {-1, 0}}},
+    {"CYCLE PLUCK", {{PR_ENGINE, 6}, {PR_HARM, 60}, {PR_TIMB, 50}, {PR_CUTOFF, 60}, {PR_RES, 60}, {PR_CMODE, CM_LOOP},
+                     {PR_CRISE, 20}, {PR_CFALL, 75}, {PR_M1S, MS_CYC}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 45}, {PR_M2S, MS_LFO},
+                     {PR_M2D, NMD + 20}, {PR_M2A, 30}, {PR_DTIME, 70}, {PR_RMIX, 35}, {-1, 0}}},
     {"PRESSURE PAD", {{PR_ENGINE, 5}, {PR_HARM, 40}, {PR_TIMB, 30}, {PR_AA, 75}, {PR_AR, 95}, {PR_CUTOFF, 70},
                       {PR_M1S, MS_PRESS}, {PR_M1D, MD_CUTOFF}, {PR_M1A, 50}, {PR_M2S, MS_PRESS}, {PR_M2D, MD_MORPH},
                       {PR_M2A, 40}, {PR_M3S, MS_RANDOM}, {PR_M3D, MD_HARM}, {PR_M3A, 20}, {PR_RMIX, 60}, {-1, 0}}},

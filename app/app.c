@@ -49,9 +49,9 @@ static float e2(float x)                 /* 2^x, about 0.1 % (main loop and audi
     return u.f * (1.0f + f * (0.6951786f + f * (0.2261505f + f * 0.0780299f)));
 }
 
-static float p_time(int v) { return 0.001f * e2((float)v * (14.0f / 127.0f)); }       /* 1 ms .. 16 s */
-static float p_glide(int v) { return v ? 0.002f * e2((float)v * (11.0f / 127.0f)) : 0.0f; } /* off, 2 ms .. 4 s */
-static float p_dfree(int v) { return 0.02f * e2((float)v * (6.2f / 127.0f)); }        /* 20 ms .. 1.47 s */
+static float p_time(float v) { return 0.001f * e2(v * (14.0f / 127.0f)); }            /* 1 ms .. 16 s */
+static float p_glide(float v) { return v > 0.5f ? 0.002f * e2(v * (11.0f / 127.0f)) : 0.0f; } /* off, 2 ms .. 4 s */
+static float p_dfree(float v) { return 0.02f * e2(v * (6.2f / 127.0f)); }             /* 20 ms .. 1.47 s */
 static float p_cut_hz(int v) { return 20.0f * e2((float)v * (120.0f / 127.0f) / 12.0f); }
 
 /* ------------------------------------------------------------- presets --- */
@@ -285,6 +285,7 @@ static volatile uint8_t last_vel;
 static float note_vel, note_rand;        /* the sounding note's velocity (curved, 0..1) and RANDOM (-1..1) */
 static uint32_t rand_state = 0x9E3779B9u;
 static uint8_t lfo_restart;              /* a new attack: RETRIG KEY starts the LFO again */
+static uint8_t cyc_restart;              /* and the cycling envelope, in ENV and LOOP */
 static volatile uint8_t pc_pending;      /* a program change in, + 1, for the main loop */
 
 /* the main loop's notes (the keys) for the audio side: a single-producer queue */
@@ -324,6 +325,7 @@ static void sound_top(int retrigger)
         rand_state ^= rand_state << 5;
         note_rand = (float)(int32_t)rand_state * 4.656613e-10f;
         lfo_restart = 1;
+        cyc_restart = 1;
     }
     fpl_gate_on((float)held[nheld - 1u].note, note_vel, retrigger);
 }
@@ -490,13 +492,22 @@ static void keys_in(void)                /* the main loop's queue */
     }
 }
 
-/* the live values into the voice's and the effects' parameters, once a block */
+/* The live values into the voice's and the effects' parameters, once a block. A parameter the matrix modulates
+ * (ASSIGN) is read through pv: its value plus the matrix's offset, in its own range. */
+static float add[NPR];                   /* the matrix's ASSIGN offsets this block */
+static volatile float eff_view[NPR];     /* (the host's checks) */
+static float pv(int p)
+{
+    float v = (float)val[p] + add[p];
+    return v < (float)PARAM[p].lo ? (float)PARAM[p].lo : v > (float)PARAM[p].hi ? (float)PARAM[p].hi : v;
+}
+
 static float delay_seconds(void)
 {
-    int v = val[PR_DTIME];
+    float v = pv(PR_DTIME);
     if (val[PR_DSYNC]) {
         uint32_t bpm = tempo_now();
-        float s = DIV_Q[v * NDIV / 128] * 60.0f / (float)(bpm ? bpm : 120u);
+        float s = DIV_Q[(int)v * NDIV / 128] * 60.0f / (float)(bpm ? bpm : 120u);
         while (s > FPL_DELAY_MAX_S)
             s *= 0.5f;
         return s;
@@ -577,6 +588,53 @@ static void lfo_block(uint32_t n, float rate_mod)   /* rate_mod: octaves, from t
         lfo_hi = out;
 }
 
+/* ---- the cycling envelope (audio, once a block): RISE to 1, HOLD, FALL to 0. ENV: once a note; LOOP: again and
+ * again from each note; RUN: again and again, the notes aside */
+static float cyc_out, cyc_held;
+static uint8_t cyc_stage = 3;            /* 0 rise, 1 hold, 2 fall, 3 done */
+static volatile float cyc_view;
+static volatile uint32_t cyc_rises;      /* (the host's checks) */
+
+static void cyc_block(uint32_t n)
+{
+    int mode = val[PR_CMODE];
+    float dt = (float)n / (float)SR;
+    if (cyc_restart) {
+        cyc_restart = 0;
+        if (mode != CM_RUN) {
+            cyc_stage = 0;
+            cyc_rises++;
+        }
+    }
+    if (mode == CM_RUN && cyc_stage == 3) {
+        cyc_stage = 0;
+        cyc_rises++;
+    }
+    if (cyc_stage == 0) {                /* (from where it is: a new note mid-fall rises from there) */
+        cyc_out += dt / p_time(pv(PR_CRISE));
+        if (cyc_out >= 1.0f) {
+            cyc_out = 1.0f;
+            cyc_stage = 1;
+            cyc_held = 0.0f;
+        }
+    } else if (cyc_stage == 1) {
+        cyc_held += dt;
+        if (cyc_held >= p_time(pv(PR_CHOLD)) || val[PR_CHOLD] == 0)
+            cyc_stage = 2;
+    } else if (cyc_stage == 2) {
+        cyc_out -= dt / p_time(pv(PR_CFALL));
+        if (cyc_out <= 0.0f) {
+            cyc_out = 0.0f;
+            cyc_stage = 3;
+            if (mode != CM_ENV) {        /* LOOP, RUN: round again */
+                cyc_stage = 0;
+                cyc_rises++;
+            }
+        }
+    }
+    cyc_view = cyc_out;
+}
+
 /* ---- the mod matrix: each slot's source times its amount, summed by destination (in that destination's units) */
 static float mod_src(int src, float press)
 {
@@ -591,6 +649,7 @@ static float mod_src(int src, float press)
         return k < -1.0f ? -1.0f : k > 1.0f ? 1.0f : k;
     }
     case MS_RANDOM: return note_rand;
+    case MS_CYC: return cyc_out;
     default: return 0.0f;
     }
 }
@@ -605,15 +664,22 @@ static void mod_matrix(float *m, float press)
     wheel_routed = 0;
     for (i = 0; i < NMD; i++)
         m[i] = 0.0f;
+    for (i = 0; i < NPR; i++)
+        add[i] = 0.0f;
     for (i = 0; i < NSLOT_MOD; i++) {
         int src = val[PR_M1S + 3 * i], dst = val[PR_M1D + 3 * i];
         float a = (float)val[PR_M1A + 3 * i] / 63.0f;
         if (src == MS_WHEEL)
             wheel_routed = 1;
-        if (src == MS_OFF || dst < 0 || dst >= NMD || a == 0.0f)
+        if (src == MS_OFF || dst < 0 || dst >= NMDST || a == 0.0f)
             continue;
         a *= a < 0.0f ? -a : a;          /* a curve: fine amounts near the middle (vibrato), full at the ends */
-        m[dst] += mod_src(src, press) * a * MOD_RANGE[dst];
+        if (dst < NMD)
+            m[dst] += mod_src(src, press) * a * MOD_RANGE[dst];
+        else {                           /* ASSIGN: the parameter's whole range */
+            int pp = MODP[dst - NMD].p;
+            add[pp] += mod_src(src, press) * a * (float)(PARAM[pp].hi - PARAM[pp].lo);
+        }
     }
     for (i = 0; i < NMD; i++)
         mod_view[i] = m[i];
@@ -626,6 +692,7 @@ static void voice_params(uint32_t n)
     float vib;
     mod_matrix(m, press);
     lfo_block(n, m[MD_LRATE]);
+    cyc_block(n);
     vib = wheel_routed ? 0.0f : wheel * 0.6f;
     if (pd == 4 && press * 0.6f > vib)
         vib = press * 0.6f;
@@ -633,34 +700,41 @@ static void voice_params(uint32_t n)
     fpl.harmonics = c01((float)val[PR_HARM] / 127.0f + m[MD_HARM]);
     fpl.timbre = c01((float)val[PR_TIMB] / 127.0f + (pd == 1 ? press * 0.5f : 0.0f) + m[MD_TIMB]);
     fpl.morph = c01((float)val[PR_MORPH] / 127.0f + (pd == 2 ? press * 0.5f : 0.0f) + m[MD_MORPH]);
-    fpl.transpose = (float)val[PR_COARSE] + (float)val[PR_FINE] * 0.01f + (float)(val[GL_TUNE] - 440) * 0.03935f +
+    fpl.transpose = (float)val[PR_COARSE] + pv(PR_FINE) * 0.01f + (float)(val[GL_TUNE] - 440) * 0.03935f +
                     m[MD_PITCH];
     fpl.vibrato = vib;
-    fpl.glide = p_glide(val[PR_GLIDE]);
+    fpl.glide = p_glide(pv(PR_GLIDE));
     fpl.filter_type = val[PR_FTYPE];
     fpl.cutoff = (float)val[PR_CUTOFF] * (120.0f / 127.0f) + (pd == 3 ? press * 48.0f : 0.0f) + m[MD_CUTOFF];
     fpl.resonance = c01((float)val[PR_RES] / 127.0f + m[MD_RES]);
     fpl.level = c01(1.0f + m[MD_LEVEL]);
-    fpl.key_track = (float)val[PR_KEYTRK] / 127.0f;
-    fpl.fenv_amount = (float)val[PR_FENV] / 64.0f;
-    fpl.fvel_amount = (float)val[PR_FVEL] / 127.0f;
-    fpl.amp_a = p_time(val[PR_AA]);
-    fpl.amp_d = p_time(val[PR_AD]);
-    fpl.amp_s = (float)val[PR_AS] / 127.0f;
-    fpl.amp_r = p_time(val[PR_AR]);
+    fpl.key_track = pv(PR_KEYTRK) / 127.0f;
+    fpl.fenv_amount = pv(PR_FENV) / 64.0f;
+    fpl.fvel_amount = pv(PR_FVEL) / 127.0f;
+    fpl.amp_a = p_time(pv(PR_AA));
+    fpl.amp_d = p_time(pv(PR_AD));
+    fpl.amp_s = pv(PR_AS) / 127.0f;
+    fpl.amp_r = p_time(pv(PR_AR));
     fpl.amp_mode = val[PR_AMODE];
     fpl.avel_amount = (float)val[PR_AVEL] / 127.0f;
-    fpl.mod_a = p_time(val[PR_MA]);
-    fpl.mod_d = p_time(val[PR_MD]);
-    fpl.mod_s = (float)val[PR_MS] / 127.0f;
-    fpl.mod_r = p_time(val[PR_MR]);
-    fpl_fx.rev_mix = (float)val[PR_RMIX] / 127.0f;
-    fpl_fx.rev_size = (float)val[PR_RSIZE] / 127.0f;
-    fpl_fx.rev_decay = val[PR_RDECAY] >= 127 ? 1.0f : (float)val[PR_RDECAY] * (0.98f / 127.0f);
-    fpl_fx.rev_tone = (float)val[PR_RTONE] / 127.0f;
-    fpl_fx.del_mix = (float)val[PR_DMIX] / 127.0f;
-    fpl_fx.del_feedback = (float)val[PR_DFB] * (0.95f / 127.0f);
+    fpl.mod_a = p_time(pv(PR_MA));
+    fpl.mod_d = p_time(pv(PR_MD));
+    fpl.mod_s = pv(PR_MS) / 127.0f;
+    fpl.mod_r = p_time(pv(PR_MR));
+    fpl_fx.rev_mix = pv(PR_RMIX) / 127.0f;
+    fpl_fx.rev_size = pv(PR_RSIZE) / 127.0f;
+    fpl_fx.rev_decay = pv(PR_RDECAY) >= 126.5f ? 1.0f : pv(PR_RDECAY) * (0.98f / 127.0f);
+    fpl_fx.rev_tone = pv(PR_RTONE) / 127.0f;
+    fpl_fx.del_mix = pv(PR_DMIX) / 127.0f;
+    fpl_fx.del_feedback = pv(PR_DFB) * (0.95f / 127.0f);
     fpl_fx.del_seconds = delay_seconds();
+#ifdef PLAT_HOST
+    {
+        uint32_t i;
+        for (i = 0; i < NPR; i++)
+            eff_view[i] = pv((int)i);
+    }
+#endif
 }
 
 /* ------------------------------------------------------------ the sound --- */
@@ -826,7 +900,12 @@ static void param_text(int p, char *b)
         }
         /* fall through */
     case F_TIME: {
-        float s = PARAM[p].fmt == F_GLIDE ? p_glide(v) : p_time(v);
+        float s;
+        if (p == PR_CHOLD && !v) {       /* (no hold: straight from rise to fall) */
+            text_cpy(b, "OFF");
+            break;
+        }
+        s = PARAM[p].fmt == F_GLIDE ? p_glide((float)v) : p_time((float)v);
         if (s < 1.0f) {
             int_text((int32_t)(s * 1000.0f + 0.5f), b);
             text_cat(b, " MS");
@@ -869,7 +948,7 @@ static void param_text(int p, char *b)
         if (val[PR_DSYNC])
             text_cpy(b, DIV_NAME[v * NDIV / 128]);
         else {
-            int_text((int32_t)(p_dfree(v) * 1000.0f + 0.5f), b);
+            int_text((int32_t)(p_dfree((float)v) * 1000.0f + 0.5f), b);
             text_cat(b, " MS");
         }
         break;
@@ -890,7 +969,8 @@ static void param_text(int p, char *b)
     case F_LSHAPE: text_cpy(b, LSHAPE_NAME[v % 6]); break;
     case F_RETRIG: text_cpy(b, RETRIG_NAME[v & 1]); break;
     case F_MSRC: text_cpy(b, MSRC_NAME[v % NMS]); break;
-    case F_MDST: text_cpy(b, MDST_NAME[v % NMD]); break;
+    case F_MDST: text_cpy(b, v < NMD ? MDST_NAME[v] : MODP[(v - NMD) % NMODP].name); break;
+    case F_CMODE: text_cpy(b, CMODE_NAME[v % 3]); break;
     case F_LRATE:
         if (val[PR_LSYNC])
             text_cpy(b, LDIV_NAME[v * NLDIV / 128]);
@@ -1017,6 +1097,11 @@ static void page_button(uint32_t first, uint32_t second)   /* a section's button
     page_show(ui.page == first ? second : first);
 }
 
+static void page_button3(uint32_t a, uint32_t b, uint32_t c)   /* three pages, in turn */
+{
+    page_show(ui.page == a ? b : ui.page == b ? c : a);
+}
+
 static uint32_t out_ch(void) { return val[GL_CH] ? (uint32_t)(val[GL_CH] - 1) : 0u; }
 
 static void key_note_out(uint32_t on, uint32_t note, uint32_t vel)
@@ -1114,7 +1199,7 @@ static void input(void)
     if (pressed >> B_EDIT & 1u)
         page_button(PG_OSC, PG_FILTER);
     if (pressed >> B_ENV & 1u)
-        page_button(PG_AMP, PG_MOD);
+        page_button3(PG_AMP, PG_MOD, PG_CYC);
     if (pressed >> B_FX & 1u)
         page_button(PG_REVERB, PG_DELAY);
     if (pressed >> B_GLO & 1u)
@@ -1196,7 +1281,7 @@ void app_input_only(void) { input(); }
 static void leds(void)
 {
     static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO,
-                                             B_LFO, B_LFO, B_SAVE};
+                                             B_LFO, B_LFO, B_ENV, B_SAVE};
     uint32_t b = 1u << PAGE_BTN[ui.page];
     if (running)
         b |= 1u << B_PLAY;
@@ -1403,32 +1488,98 @@ static void page_lfo(void)
     cv_text(8, 130, &FONT_XS, val[PR_LRETRIG] ? "RESTARTS AT EACH NEW NOTE" : "RUNS ON ITS OWN", D_GRAY);
 }
 
+/* MATRIX, as a grid: the sources down, the destinations across (ASSIGN: any of the others), each slot's amount in its
+ * cell: a square as big as the amount, yellow up, red down; the slot K2..K4 set outlined, and spelled out below */
+static const uint8_t GRID_ROW[NMS] = {0, 0, 1, 3, 4, 5, 6, 7, 2};    /* by source: LFO, MOD ENV, CYC ENV, VEL, ... */
+static const char *const GRID_SRC[8] = {"LFO", "MENV", "CYC", "VEL", "PRES", "WHL", "KEY", "RND"};
+static const char *const GRID_DST[9] = {"PIT", "HAR", "TIM", "MOR", "CUT", "RES", "LVL", "RAT", "ASN"};
+#define GRID_X 38
+#define GRID_Y 14
+#define GRID_W 22
+#define GRID_H 12
+
 static void page_matrix(void)
 {
-    uint32_t i;
-    for (i = 0; i < NSLOT_MOD; i++) {
-        int32_t y = 4 + (int32_t)i * 30;
-        int s = val[PR_M1S + 3 * i], d = val[PR_M1D + 3 * i], a = val[PR_M1A + 3 * i];
-        uint16_t c = i == ui.mslot ? D_YELLOW : s == MS_OFF ? D_DIM : C_WHITE;
-        char t[8];
-        if (i == ui.mslot)
-            cv_rect(0, y - 2, 4, 26, D_ORANGE);
-        t[0] = (char)('1' + i);
-        t[1] = 0;
-        cv_text(8, y, &FONT_B, t, c);
-        cv_text(26, y + 2, &FONT_XS, MSRC_NAME[s % NMS], c);
-        cv_text(96, y + 2, &FONT_XS, ">", D_GRAY);
-        cv_text(108, y + 2, &FONT_XS, MDST_NAME[d % NMD], c);
-        signed_text(a, t);
-        cv_text(232 - text_w(&FONT_XS, t), y + 2, &FONT_XS, t, c);
-        /* the amount: a bar from the middle */
-        cv_rect(26, y + 19, 206, 3, D_CELL);
-        if (a > 0)
-            cv_rect(129, y + 19, a * 103 / 63, 3, s == MS_OFF ? D_DIM : D_ORANGE);
-        else if (a < 0)
-            cv_rect(129 + a * 103 / 63, y + 19, -a * 103 / 63, 3, s == MS_OFF ? D_DIM : D_ORANGE);
+    int32_t r, c, i;
+    char t[32], n[8];
+    for (c = 0; c < 9; c++)
+        cv_text(GRID_X + c * GRID_W + (GRID_W - text_w(&FONT_T, GRID_DST[c])) / 2, 0, &FONT_T, GRID_DST[c],
+                c == 8 ? D_ORANGE : D_GRAY);
+    for (r = 0; r < 8; r++) {
+        cv_text(4, GRID_Y + r * GRID_H, &FONT_T, GRID_SRC[r], D_GRAY);
+        for (c = 0; c < 9; c++)
+            cv_rect(GRID_X + c * GRID_W + 1, GRID_Y + r * GRID_H + 1, GRID_W - 2, GRID_H - 2, D_CELL);
     }
-    cv_text(8, 128, &FONT_XS, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
+    for (i = 0; i < NSLOT_MOD; i++) {    /* the routes */
+        int s = val[PR_M1S + 3 * i], d = val[PR_M1D + 3 * i], a = val[PR_M1A + 3 * i];
+        int32_t x, y, w, h;
+        if (s == MS_OFF)
+            continue;
+        r = GRID_ROW[s % NMS];
+        c = d < NMD ? d : 8;
+        x = GRID_X + c * GRID_W;
+        y = GRID_Y + r * GRID_H;
+        w = 4 + (a < 0 ? -a : a) * (GRID_W - 8) / 63;
+        h = 2 + (a < 0 ? -a : a) * (GRID_H - 4) / 63;
+        if ((uint32_t)i == ui.mslot) {
+            cv_rect(x, y, GRID_W, 1, D_ORANGE);
+            cv_rect(x, y + GRID_H - 1, GRID_W, 1, D_ORANGE);
+            cv_rect(x, y, 1, GRID_H, D_ORANGE);
+            cv_rect(x + GRID_W - 1, y, 1, GRID_H, D_ORANGE);
+        }
+        if (a)
+            cv_rect(x + (GRID_W - w) / 2, y + (GRID_H - h) / 2, w, h, a > 0 ? D_YELLOW : D_RED);
+    }
+    for (i = 0; i < NSLOT_MOD; i++) {    /* the slots: which is which, the one being set in orange */
+        int s = val[PR_M1S + 3 * i];
+        n[0] = (char)('1' + i);
+        n[1] = 0;
+        cv_rect(8 + i * 20, 116, 16, 16, (uint32_t)i == ui.mslot ? D_ORANGE : s == MS_OFF ? D_CELL : D_DIM);
+        cv_text(13 + i * 20, 117, &FONT_XS, n, (uint32_t)i == ui.mslot ? C_BLACK : C_WHITE);
+    }
+    {
+        int s = val[PR_M1S + 3 * ui.mslot], d = val[PR_M1D + 3 * ui.mslot], a = val[PR_M1A + 3 * ui.mslot];
+        if (s == MS_OFF)
+            text_cpy(t, "OFF");
+        else {
+            text_cpy(t, MSRC_NAME[s % NMS]);
+            text_cat(t, " > ");
+            text_cat(t, d < NMD ? MDST_NAME[d] : MODP[(d - NMD) % NMODP].name);
+            text_cat(t, " ");
+            signed_text(a, n);
+            text_cat(t, n);
+        }
+        cv_text(94, 117, &FONT_XS, t, s == MS_OFF ? D_DIM : D_YELLOW);
+    }
+    cv_text(8, 138, &FONT_XS, "K1 SLOT  K2 SOURCE  K3 DEST  K4 AMOUNT", D_DIM);
+}
+
+static void page_cyc(void)               /* the cycling envelope's shape, and where it is */
+{
+    int32_t x0 = 8, y0 = 100, h = 90, wr = 6 + val[PR_CRISE] * 60 / 127, wh = val[PR_CHOLD] ? 4 + val[PR_CHOLD] * 40 / 127 : 0,
+            wf = 6 + val[PR_CFALL] * 60 / 127, i, x, reps = val[PR_CMODE] == CM_ENV ? 1 : 2;
+    int k;
+    x = x0;
+    for (k = 0; k < reps; k++) {
+        uint16_t c = k ? D_DIM : D_YELLOW;
+        for (i = 0; i < wr; i++)
+            cv_rect(x + i, y0 - i * h / wr, 1, i * h / wr + 1, c);
+        x += wr;
+        if (wh)
+            cv_rect(x, y0 - h, wh, h + 1, c);
+        x += wh;
+        for (i = 0; i < wf; i++)
+            cv_rect(x + i, y0 - h + i * h / wf, 1, h - i * h / wf + 1, c);
+        x += wf;
+    }
+    cv_rect(x0, y0 + 1, 224, 1, D_DIM);
+    bar(8, 110, 160, 6, (int32_t)(cyc_view * 100.0f), 0, 100, D_ORANGE);
+    cv_text(8, 124, &FONT_XS,
+            val[PR_CMODE] == CM_ENV    ? "ENV: ONCE AT EACH NOTE"
+            : val[PR_CMODE] == CM_LOOP ? "LOOP: FROM EACH NOTE, AGAIN AND AGAIN"
+                                       : "RUN: AGAIN AND AGAIN, NOTES ASIDE",
+            D_GRAY);
+    cv_text(8, 138, &FONT_XS, "A MATRIX SOURCE: CYC ENV", D_DIM);
 }
 
 static void page_save(void)
@@ -1477,6 +1628,9 @@ static uint32_t mid_sig(void)
         h = sig_mix(h, &lp, sizeof lp);
     } else if (ui.page == PG_MATRIX) {
         h = sig_mix(h, &ui.mslot, 1);
+    } else if (ui.page == PG_CYC) {
+        int32_t cv = (int32_t)(cyc_view * 100.0f);
+        h = sig_mix(h, &cv, sizeof cv);
     } else if (ui.page == PG_SAVE) {
         h = sig_mix(h, ed_name, sizeof ed_name);
         h = sig_mix(h, &ui.target, 1);
@@ -1496,6 +1650,7 @@ static void middle(void)
     case PG_SAVE: page_save(); break;
     case PG_LFO: page_lfo(); break;
     case PG_MATRIX: page_matrix(); break;
+    case PG_CYC: page_cyc(); break;
     default: page_list(); break;
     }
     cv_blit(0, MID_Y);
@@ -1641,7 +1796,18 @@ int app_expect(const char *what, int *got)
         *got = (int)(mod_view[MD_PITCH] * 100.0f + (mod_view[MD_PITCH] < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "mod_cutoff"))
         *got = (int)(mod_view[MD_CUTOFF] * 100.0f + (mod_view[MD_CUTOFF] < 0.0f ? -0.5f : 0.5f));
-    else if (!strcmp(what, "mslot"))
+    else if (!strcmp(what, "cyc"))         /* the cycling envelope, 0..1000 */
+        *got = (int)(cyc_view * 1000.0f);
+    else if (!strcmp(what, "cyc_rises"))
+        *got = (int)cyc_rises;
+    else if (!strncmp(what, "eff_", 4)) {  /* eff_ID: a parameter with the matrix's ASSIGN offset, rounded */
+        for (i = 0; i < NPR; i++)
+            if (!strcmp(what + 4, PARAM[i].id)) {
+                *got = (int)(eff_view[i] + (eff_view[i] < 0.0f ? -0.5f : 0.5f));
+                return 1;
+            }
+        return 0;
+    } else if (!strcmp(what, "mslot"))
         *got = ui.mslot + 1;
     else if (!strcmp(what, "cpu_peak"))
         *got = cpu_peak;

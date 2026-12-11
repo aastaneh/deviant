@@ -36,13 +36,24 @@ tap LFO
 wait 100
 turn K2 1
 turn K3 4
-turn K4 6
+turn K4 30 20
 turn K1 1
 turn K2 4
 turn K3 3
-turn K4 4
+turn K4 18 20
+turn K1 1
+turn K2 8
+turn K3 28
+turn K4 -40 20
 wait 300
 shot screen-matrix.png
+tap ENV
+tap ENV
+tap ENV
+wait 100
+turn K1 1
+wait 300
+shot screen-cyc.png
 tap HOME
 wait 300
 press SAVE

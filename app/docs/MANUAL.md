@@ -2,7 +2,7 @@
 
 A playable mono synth for the M-VAVE FM-1. Sixteen synthesis engines after Mutable Instruments **Plaits** go through
 a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**), then a black hole **reverb** and a
-ping-pong **delay**, with an **LFO** and a four-slot **mod matrix** to move it. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
+ping-pong **delay**, with an **LFO**, a **cycling envelope** and a four-slot **mod matrix** to move it. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
 **MIDI** from a sequencer. Black screen, white / yellow / orange / red.
 
 Deviant continues [FM-PLAITS](https://github.com/Narti-Live/fm1-fm-plaits) by @narti_live. The engines are C ports
@@ -36,7 +36,7 @@ Each button opens its section's first page; press it again for the second.
 |---|---|
 | **HOME** | HOME |
 | **EDIT** | OSCILLATOR, then FILTER |
-| **ENV** | AMP ENV, then MOD ENV |
+| **ENV** | AMP ENV, MOD ENV, then CYC ENV |
 | **FX** | REVERB, then DELAY |
 | **GLO** | GLOBAL, then MIDI |
 | **LFO** | LFO, then MATRIX |
@@ -85,6 +85,21 @@ On AMP ENV, with SEL held: K1 **AMP**, ADSR or LPG; K2 velocity amount (0: every
 **LPG** is FM-PLAITS's low pass gate: the envelope opens and closes the tone with the level, a pluck or a bongo when
 SUSTAIN is 0. In LPG mode STRING, MODAL and PARTICLES ring on their own, as physical models do.
 
+### CYC ENV
+
+A cycling envelope, after the MicroFreak's: it rises to the top, holds there, and falls back.
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Mode | Rise | Fall | Hold (OFF: straight from rise to fall) |
+
+- **ENV** runs once at each new attack.
+- **LOOP** starts at each new attack, then repeats on its own.
+- **RUN** repeats on its own and ignores notes.
+
+The page draws its shape and shows where it is. Like the LFO, it does nothing until a MATRIX slot uses it (source
+CYC ENV).
+
 ### REVERB
 
 MIX, SIZE, DECAY and TONE. DECAY at its top reads FRZ: the reverb freezes and holds what is in it.
@@ -111,10 +126,15 @@ The LFO does nothing on its own: route it in the MATRIX.
 Four slots, each a **source**, a **destination** and an **amount** (−63 to +63). K1 picks the slot; K2, K3 and K4 set
 its source, destination and amount. Small amounts are fine (vibrato), the ends are full scale.
 
+The page is a grid: the sources down the side, the destinations across, and each slot a square in its cell, as big as
+its amount (yellow up, red down). The slot being set is outlined in orange and spelled out under the grid. The last
+column, **ASN**, holds every assignable destination (below).
+
 | Sources | |
 |---|---|
 | LFO | −1 to +1 |
 | MOD ENV | The MOD ENV page's envelope, 0 to 1 |
+| CYC ENV | The cycling envelope, 0 to 1 |
 | VELOCITY | The note's, after GLOBAL's curve |
 | PRESSURE | The keys' or MIDI's |
 | WHEEL | The mod wheel (CC 1) |
@@ -129,6 +149,10 @@ its source, destination and amount. Small amounts are fine (vibrato), the ends a
 | RESO | The whole range |
 | LEVEL | Down to silence (a tremolo with the LFO) |
 | LFO RATE | ±4 octaves |
+| **Assignable:** GLIDE, FINE, KEY TRK, ENV AMT, VEL>CUT, AMP ATK/DEC/SUS/REL, MOD ATK/DEC/SUS/REL, CYC RISE/FALL/HOLD, REV MIX/SIZE/DEC/TONE, DLY MIX/TIME/FB | The parameter's whole range, from where it is set |
+
+Turning DEST past LFO RATE goes on through the assignable destinations. A page still shows a parameter's own value;
+the matrix moves the sound from there.
 
 The mod wheel gives a little vibrato by itself, unless a slot takes WHEEL as its source.
 
@@ -148,8 +172,8 @@ These pages also show **SOUND CPU**: how much of its time the sound takes, now a
 
 ## Presets
 
-There are 128 slots. Slots 1–20 hold factory sounds, at least one for each engine; 18–20 show off the LFO and the
-matrix. The rest start as INIT, a plain
+There are 128 slots. Slots 1–21 hold factory sounds, at least one for each engine; 18–21 show off the LFO, the
+cycling envelope and the matrix. The rest start as INIT, a plain
 sound with the filter open.
 
 - **Browse:** turn PRESETS. A MIDI program change does the same.
@@ -189,7 +213,7 @@ Over USB, on the GLOBAL channel (OMNI: any).
 | 21 | Fine | 78 | Key tracking |
 | 71 | Resonance | 91 / 92 | Reverb mix / delay mix |
 | 22 | LFO rate | 23 | LFO shape |
-| 24–27 | Matrix amounts, slots 1–4 | | |
+| 24–27 | Matrix amounts, slots 1–4 | 28 / 29 | Cycling envelope rise / fall |
 
 ## Saved data and other firmwares
 

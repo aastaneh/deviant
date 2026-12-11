@@ -1,0 +1,92 @@
+# Deviant's cycling envelope and the matrix's ASSIGN destinations in the host simulator
+wait 900
+# ENV: AMP ENV, MOD ENV, CYC ENV, and round again
+tap ENV
+wait 100
+expect page 3
+tap ENV
+wait 100
+expect page 4
+tap ENV
+wait 100
+expect page 11
+tap ENV
+wait 100
+expect page 3
+# MATRIX slot 1: CYC ENV > CUTOFF
+tap LFO
+tap LFO
+wait 100
+expect page 10
+turn K2 8
+turn K3 4
+wait 30
+expect m1s 8
+expect m1d 4
+midi USB B0 18 7F
+wait 30
+# ENV mode: once at each note (RISE 21 ms, FALL 210 ms), then still
+midi USB 90 3C 64
+wait 30
+expect cyc >600
+expect mod_cutoff >5000
+wait 600
+expect cyc 0
+expect mod_cutoff 0
+expect cyc_rises 1
+midi USB 80 3C 00
+# LOOP: from each note, again and again
+tap ENV
+tap ENV
+tap ENV
+wait 100
+expect page 11
+turn K1 1
+wait 30
+expect cmode 1
+midi USB 90 3C 64
+wait 1000
+expect cyc_rises >4
+midi USB 80 3C 00
+# RUN: on its own, no note
+turn K1 1
+wait 30
+expect cmode 2
+wait 1000
+expect cyc_rises >8
+# ASSIGN: slot 2 WHEEL > DLY MIX (the 21st of the assignable ones), all the way: the wheel opens the delay
+tap LFO
+tap LFO
+wait 100
+turn K1 1
+turn K2 5
+turn K3 28
+wait 30
+expect mslot 2
+expect m2s 5
+expect m2d 28
+midi USB B0 19 7F
+wait 30
+expect eff_dmix 0
+midi USB B0 01 7F
+wait 30
+expect eff_dmix 127
+midi USB B0 01 40
+wait 30
+expect eff_dmix 64
+# a negative amount: WHEEL > AMP DEC (the 7th assignable one) takes SOFT SAW's decay (70) down
+turn K3 -14
+wait 30
+expect m2d 14
+midi USB B0 19 00
+wait 30
+expect m2a -63
+midi USB B0 01 00
+wait 30
+expect eff_ad 70
+midi USB B0 01 40
+wait 30
+expect eff_ad 6
+midi USB B0 01 7F
+wait 30
+expect eff_ad 0
