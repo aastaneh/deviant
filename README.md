@@ -7,8 +7,19 @@ from its own 64-step sequencer (recorded from the keys, or generated in a key), 
 
 ![Deviant's boot screen](app/docs/img/screen-boot.png) ![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's SEQUENCER page](app/docs/img/screen-seq.png)
 
-**Status: v0.4 in development.** It builds and passes its tests in the simulator and in fm1-emu. It has not been
-played on an FM-1 yet. The plan, and what comes next: [DESIGN.md](DESIGN.md).
+**Status: v0.5, the first release.** Played and tested on a real FM-1:
+- **Voices:** four-voice POLY, as well as MONO and LEGATO.
+- **CPU:** the heaviest patch (MODAL, 4 voices, low pass gate, FLANGER) peaks in the high 60s % of SOUND CPU, with
+  no audible artifacts.
+- **Saving:** presets and patterns survive a power cycle, and saving makes no audible click.
+- **MIDI in and out:**
+  - notes, program change, CCs, pitch bend;
+  - clock in, followed to the 16th, with Start and Stop;
+  - the arp's and the sequencer's notes out.
+- **Playing:** the arpeggiator with HOLD, the sequencer (transpose from the keys, step and live REC, GENERATE),
+  velocity and pressure, and the factory presets.
+
+The plan, and what comes next: [DESIGN.md](DESIGN.md).
 
 How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 
@@ -26,7 +37,9 @@ starting point of this repository's history: see [LICENSING.md](LICENSING.md).
 | --- | --- |
 | `app/app.c` | the app: the note stack, MIDI, presets and settings, controls, screens |
 | `app/params.c` | the parameter table (presets, pages, CC map) and the factory presets |
-| `app/dsp/` | the voice: the Plaits-derived engines and low pass gate, reverb and delay (FM-PLAITS's), with Deviant's gate, filter and envelopes; `fpl_port.h` stands in for M-VAVE's SDK |
+| `app/patterns.c` | the transport, the arpeggiator, the sequencer and GENERATE |
+| `app/splash.c` | the animated boot screen |
+| `app/dsp/` | the four voices: the Plaits-derived engines and low pass gate, reverb and delay (FM-PLAITS's), with Deviant's gates, filters, envelopes and insert effect; `fpl_port.h` stands in for M-VAVE's SDK |
 | `app/fm1.toml` | build settings and the package identity (`FM-1_3384`) |
 | `app/tests/`, `tests/run_tests.sh` | the simulator's test scripts and the test runner |
 | `base/` | fm1-base, a git submodule (with felucca-bsp in `base/bsp/`) |
@@ -44,9 +57,14 @@ needs Python 3 with Pillow.
 
 ## Install on an FM-1
 
-Back up your FM-1 first. With Python 3 and fm1-base's MIDI tools (`cd base && uv sync --frozen --group device`):
+Back up your FM-1 first. Download `deviant-0.5.fwsc` from the
+[releases](https://github.com/aastaneh/deviant/releases), built from source on GitHub. Then, with Python 3 and fm1-base's
+MIDI tools (`cd base && uv sync --frozen --group device`):
 
-    base/.venv/bin/python base/tools/fm1_install.py --classic app/build/deviant.fwsc
+    base/.venv/bin/python base/tools/fm1_install.py --classic deviant-0.5.fwsc
+
+A build of your own installs the same way, from `app/build/deviant.fwsc`. Installing a newer Deviant keeps your
+presets, patterns and settings.
 
 If an install is cut off, the FM-1 waits in update mode: plug it in again and run the same command. To go back,
 install another firmware, or M-VAVE's official firmware with their updater.
