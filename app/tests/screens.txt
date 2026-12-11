@@ -1,6 +1,7 @@
 # The manual's screenshots (app/docs/img): ./build.sh --host, then
 #   app/build/host/deviant_host app/tests/screens.txt app/docs/img
 wait 900
+splashshot screen-boot.png
 key 7 down 100
 wait 600
 shot screen-home.png

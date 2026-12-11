@@ -777,8 +777,11 @@ void app_panic(void)
     fpl.active = 0;
 }
 
+static uint8_t boot_hold;                /* app_init ran: app_ui_init keeps the boot screen up a moment */
+
 void app_init(void)
 {
+    boot_hold = 1;
     fpl_voice_init();
     banks_load();
     settings_load();
@@ -790,6 +793,7 @@ void app_init(void)
  * marks (D_ACC2), set for the page drawn (section_colours); ink, greys and an alert pink (D_ALERT: negative amounts,
  * unsaved edits, the clock running, the CPU high) are shared. Type: Rajdhani (build.sh) */
 static uint16_t acc1 = RGB(200, 240, 60), acc2 = RGB(128, 168, 38);
+#include "splash.c"                      /* the boot screen */
 #define D_ACC acc1
 #define D_ACC2 acc2
 #define D_ALERT RGB(255, 61, 127)
@@ -815,6 +819,7 @@ static struct {
     uint8_t redraw;
     uint8_t shift;                       /* SEL held: K1..K4's second row */
     uint8_t mslot;                       /* MATRIX: the slot K2..K4 set (0..3) */
+    uint32_t boot_until;                 /* the boot screen stays until then, or a button, a key or a knob */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -1751,6 +1756,13 @@ static void draw(void)
 
 void app_ui_init(void)
 {
+    if (boot_hold) {                     /* a start: the boot screen a moment longer (app_frame) */
+        boot_hold = 0;
+        ui.boot_until = plat_ms() + 1200u;
+        ui.last_key = -1;
+        return;
+    }
+    ui.boot_until = 0;
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.last_key = -1;
     ui.redraw = 1;
@@ -1760,6 +1772,15 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
     input();
+    if (ui.boot_until) {                 /* the boot screen, until its time is up or a hand on the panel */
+        if ((int32_t)(ui.boot_until - now) > 0 && !ui.btn && !ui.keys && !ui.msg_until) {
+            leds();
+            return;
+        }
+        ui.boot_until = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.redraw = 1;
+    }
     if (pc_pending) {                    /* a program change in */
         char t[24];
         slot_load(pc_pending - 1u);
@@ -1829,7 +1850,9 @@ int app_expect(const char *what, int *got)
                 return 1;
             }
         return 0;
-    } else if (!strcmp(what, "mslot"))
+    } else if (!strcmp(what, "boot"))      /* the boot screen is still up */
+        *got = ui.boot_until != 0;
+    else if (!strcmp(what, "mslot"))
         *got = ui.mslot + 1;
     else if (!strcmp(what, "cpu_peak"))
         *got = cpu_peak;

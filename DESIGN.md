@@ -94,6 +94,10 @@ the clock running, the CPU high). Type: Rajdhani (SIL OFL, `app/fonts`, fm1-base
 `build.sh`); knob labels and hints in its small size. Inspired by the MicroFreak's character, not copied from
 Arturia's colours, type or graphics.
 
+The boot screen (`app/splash.c`) is the palette at full neon: DEVIANT in pixel letters with cyan and pink fringes and
+two glitch slices, a faint ASCII data rain behind, a striped sun into a violet perspective grid, scanlines. It stays
+about a second after the start, or until a button, a key or a knob.
+
 ## MIDI
 
 - **In:** notes on the GLOBAL channel (or omni) with velocity; pitch bend; mod wheel (CC 1, a mod source from v0.3);

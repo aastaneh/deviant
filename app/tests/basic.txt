@@ -1,7 +1,20 @@
 # Deviant v0.2 in fm1-base's host simulator: ./build.sh --host, then
 #   app/build/host/deviant_host app/tests/basic.txt app/build/host
-# boot: a fresh FM-1 (no settings, no presets saved): factory preset 1 on HOME, silent
-wait 900
+# boot: the boot screen holds a moment, then goes by itself
+wait 400
+expect boot 1
+wait 1500
+expect boot 0
+reboot
+# a key takes the boot screen away at once (and plays)
+wait 300
+expect boot 1
+key 7 down 100
+wait 50
+expect boot 0
+key 7 up
+wait 600
+# a fresh FM-1 (no settings, no presets saved): factory preset 1 on HOME, silent
 expect page 0
 expect slot 1
 expect name 21327

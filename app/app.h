@@ -6,7 +6,9 @@
 #include "plat.h"
 
 #define APP_NAME "DEVIANT"
-#define APP_SPLASH_RGB RGB(255, 120, 0)  /* orange */
+#define APP_SPLASH_RGB RGB(255, 120, 0)  /* orange (fm1-base's own screens) */
+#define APP_SPLASH                       /* the boot screen: splash.c */
+void app_splash(void);
 #define APP_BLOCK 128u                   /* frames per audio block: 2.9 ms at 44.1 kHz (= dsp/fpl_port.h FPL_BLOCK) */
 #define APP_CANVAS_PX (240u * 156u)      /* the pages' middle band, drawn whole (gfx.c cv_begin) */
 

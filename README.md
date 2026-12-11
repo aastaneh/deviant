@@ -5,7 +5,7 @@ sound with a filter, two envelopes (or a low pass gate), an LFO, a cycling envel
 delay. Keep it in one of 128 presets. Play it from the keys, with velocity and pressure, or from a sequencer over
 MIDI. The name is a nod to Arturia's MicroFreak, another digital synth built around Plaits oscillators.
 
-![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's FILTER page](app/docs/img/screen-filter.png)
+![Deviant's boot screen](app/docs/img/screen-boot.png) ![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's FILTER page](app/docs/img/screen-filter.png)
 
 **Status: v0.3 in development.** It builds and passes its tests in the simulator and in fm1-emu. It has not been
 played on an FM-1 yet. The plan, with what comes next (an arpeggiator and a sequencer):
