@@ -80,7 +80,7 @@ static void sp_band(int32_t oy)          /* the screen's rows oy .. oy + 119 */
         }
     }
     /* the header, a terminal's */
-    cv_text(6, 4 - oy, &FONT_T, "> BOOT  DEVIANT.SYS", sp_mix(SP_CYAN, 200));
+    cv_text(6, 4 - oy, &FONT_T, "> BOOT  DEVIANT.FWSC", sp_mix(SP_CYAN, 200));
     cv_text(234 - text_w(&FONT_T, "FM-1 // 16 ENGINES"), 4 - oy, &FONT_T, "FM-1 // 16 ENGINES", sp_mix(SP_VIOLET, 230));
     /* the logo: a glow, the cyan and pink fringes, the core */
     sp_logo(oy, 0, 0, RGB(30, 14, 52), 3);
