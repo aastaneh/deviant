@@ -7,5 +7,6 @@
   "cheat": "https://github.com/aastaneh/deviant/blob/main/app/docs/MANUAL.md",
   "image": "app/docs/img/screen-home.png",
   "color": "#FF7800",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-fc97babe"
 }
