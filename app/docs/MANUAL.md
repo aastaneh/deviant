@@ -3,10 +3,10 @@
 A playable mono synth for the M-VAVE FM-1. Sixteen synthesis engines after Mutable Instruments **Plaits** go through
 a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**), then a black hole **reverb** and a
 ping-pong **delay**, with an **LFO**, a **cycling envelope** and a four-slot **mod matrix** to move it. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
-**MIDI** from a sequencer. Black screen, white / yellow / orange / red.
+**MIDI** from a sequencer. Black screen, a colour for each section.
 
-Deviant continues [FM-PLAITS](https://github.com/Narti-Live/fm1-fm-plaits) by @narti_live. The engines are C ports
-of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to Plaits, not a bit-exact copy.
+The engines are C ports of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to Plaits, not a
+bit-exact copy.
 
 ![The HOME page](img/screen-home.png)
 
@@ -82,7 +82,7 @@ ENV sweeps the filter's cutoff (FILTER, SEL + K1).
 
 On AMP ENV, with SEL held: K1 **AMP**, ADSR or LPG; K2 velocity amount (0: every note at full level).
 
-**LPG** is FM-PLAITS's low pass gate: the envelope opens and closes the tone with the level, a pluck or a bongo when
+**LPG** is a low pass gate: the envelope opens and closes the tone with the level, a pluck or a bongo when
 SUSTAIN is 0. In LPG mode STRING, MODAL and PARTICLES ring on their own, as physical models do.
 
 ### CYC ENV

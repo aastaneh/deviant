@@ -125,12 +125,6 @@ static void sp_band(int32_t oy)          /* the screen's rows oy .. oy + 119 */
     }
     for (x = -10; x <= 10; x++)
         cv_line(120 + x * 6, SP_HORIZON + 1 - oy, 120 + x * 36, 239 - oy, sp_mix(SP_VIOLET, 210));
-    {
-        int32_t w = text_w(&FONT_T, "AFTER FM-PLAITS BY NARTI LIVE");
-        cv_rect((240 - w) / 2 - 6, 224 - oy, w + 12, 16, C_BLACK);
-    }
-    cv_text((240 - text_w(&FONT_T, "AFTER FM-PLAITS BY NARTI LIVE")) / 2, 226 - oy, &FONT_T,
-            "AFTER FM-PLAITS BY NARTI LIVE", sp_mix(SP_INK, 150));
     /* scanlines: every third row dimmed */
     for (y = 0; y < 120; y++)
         if ((y + oy) % 3 == 2)

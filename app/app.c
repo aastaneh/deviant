@@ -20,7 +20,6 @@
 
 _Static_assert(APP_BLOCK == FPL_BLOCK, "app.h APP_BLOCK and dsp/fpl_port.h FPL_BLOCK differ");
 
-#define DEVIANT_CREDIT "ENGINES AFTER PLAITS, VIA FM-PLAITS BY NARTI LIVE"
 #define SR 44100u
 #define NSLOTS 128
 #define BANK_SLOTS 48                    /* presets in a bank object: 48 x 80 bytes is PLAT_STORE_MAX */

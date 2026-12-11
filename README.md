@@ -15,14 +15,11 @@ How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 
 ## Where it comes from
 
-Deviant continues **FM-PLAITS** by [@narti_live](https://instagram.com/narti_live)
-([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits)), which ran on M-VAVE's FM1 Open SDK. The
-first commit here is FM-PLAITS's source as published. Deviant keeps its sound (the Plaits-derived engines, the low
-pass gate, the reverb and delay) and moves it onto
-[fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp](https://github.com/hugelton/felucca-bsp):
-open source from top to bottom, built on Linux, with room to grow (the firmware is 130 KB of the 581 KB app slot).
-The held-note voice, the filter and envelopes, the presets, MIDI, the controls and the screens are new. FM-PLAITS's
-generative melody and step sequencer are in the history (v0.1) and come back as the sequencer's GENERATE in v0.4.
+Deviant runs on [fm1-base](https://github.com/charlesvestal/fm1-base) and
+[felucca-bsp](https://github.com/hugelton/felucca-bsp), open source from top to bottom and built on Linux. Its
+synthesis engines are C ports of Mutable Instruments Plaits. The engine, effects and low pass gate code in `app/dsp/`
+was adapted from FM-PLAITS ([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits), GPL-3.0), the
+starting point of this repository's history: see [LICENSING.md](LICENSING.md).
 
 ## Layout
 
