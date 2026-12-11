@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Deviant: a generative Plaits voice for the M-VAVE FM-1, on fm1-base. This header is the app's half of the contract
+ * Deviant: a playable Plaits synth for the M-VAVE FM-1, on fm1-base. This header is the app's half of the contract
  * with the platform (fm1-base device/unity.c, host/plat_host.c). */
 #pragma once
 #include <stdint.h>
@@ -10,9 +10,12 @@
 #define APP_BLOCK 128u                   /* frames per audio block: 2.9 ms at 44.1 kHz (= dsp/fpl_port.h FPL_BLOCK) */
 #define APP_CANVAS_PX (240u * 156u)      /* the pages' middle band, drawn whole (gfx.c cv_begin) */
 
-/* the store: the app's settings and the panel calibration (the platform's), and their flash offsets */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u}
+#define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
+
+/* the store: the app's settings, the panel calibration (the platform's), and the presets (two banks of 64: each is
+ * 64 records of 60 bytes, PLAT_STORE_MAX), and their flash offsets */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BANK0, OBJ_BANK1, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD8000u, 0xDA000u}
 
 /* the contract: the platform calls these */
 void app_init(void);                     /* boot: the engine, then the saved settings (or defaults) */

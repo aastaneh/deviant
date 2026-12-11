@@ -1,262 +1,546 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Deviant: a generative Plaits voice for the M-VAVE FM-1, on fm1-base.
+ * Deviant: a playable Plaits synth for the M-VAVE FM-1, on fm1-base (DESIGN.md).
  *
- * Continues FM-PLAITS by @narti_live, which ran on M-VAVE's FM1 Open SDK. The sound (dsp/: the Plaits-derived
- * engines, the low pass gate, the reverb and delay, the step sequencer) and the generator (gen.c) are FM-PLAITS's;
- * this file is new: the clock and transport (FM-PLAITS borrowed M-VAVE's sequencer for them), MIDI, the controls,
- * the saved settings and the screens, on fm1-base's platform (plat.h).
+ * The sound (dsp/) is FM-PLAITS's (by @narti_live): the Plaits-derived engines, the low pass gate, the reverb and the
+ * delay, with Deviant's gate, filter and envelopes added. This file is the rest: the note stack, MIDI, the presets
+ * and settings, the controls and the screens, on fm1-base's platform (plat.h). params.c is the parameter table.
  *
- * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope.
- * The DSP units in dsp/ are compiled on their own at -O2 (fm1.toml o2). */
+ * Two contexts. The audio interrupt (app_render) owns the voice: it reads MIDI in, keeps the held notes, and once a
+ * block turns the live values (val[]) into the voice's parameters. The main loop (app_frame) owns the panel, the
+ * presets and the store; it sends the keys' notes to the audio side through a queue (evq). Both write val[] (a knob, a
+ * MIDI CC): a 16-bit store is whole on this CPU, and the last one wins.
+ *
+ * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c, announce.c and lib/touch.c
+ * are in scope. The DSP units in dsp/ are compiled on their own at -O2 (fm1.toml o2). */
 #include <string.h>
-#include "gen.h"
 #include "fpl_voice.h"
 #include "fpl_audio.h"
 #include "fpl_port.h"
-#include "gen.c"                         /* the generator (FM-PLAITS's), in this unit: plat_ms and the app's hooks */
+#include "params.c"
 
 _Static_assert(APP_BLOCK == FPL_BLOCK, "app.h APP_BLOCK and dsp/fpl_port.h FPL_BLOCK differ");
 
-#define DEVIANT_CREDIT "AFTER FM-PLAITS BY NARTI LIVE"
+#define DEVIANT_CREDIT "ENGINES AFTER PLAITS, VIA FM-PLAITS BY NARTI LIVE"
 #define SR 44100u
+#define NSLOTS 128
+#define BANK_SLOTS 64
+#define NAME_LEN 11
 
-/* ------------------------------------------------------------------ settings --- */
-#define SET_MAGIC 0x44565431u            /* "DVT1": the settings record; another magic loads defaults */
-typedef struct {
-    uint32_t magic;
-    uint16_t tempo;                      /* 30 .. 300 BPM */
-    uint8_t rsv[2];
-    struct gen_state g;                  /* the generator's seeds, the sound, the groove, the effects */
-} settings_t;
-static settings_t saved;                 /* as last saved or loaded: SAVE lights while the live state differs */
+/* --------------------------------------------------------------- values --- */
+static volatile int16_t val[NPARAM];     /* the live values: the edit buffer (0 .. NPR-1), then the global settings */
 
-static volatile uint16_t tempo = 120;    /* BPM, the internal clock's */
-static volatile uint8_t running;         /* the transport: PLAY, or MIDI Start / Stop */
+static int pclamp(int p, int v) { return v < PARAM[p].lo ? PARAM[p].lo : v > PARAM[p].hi ? PARAM[p].hi : v; }
 
-
-/* a loaded record's values brought into range (a record from an older build, or a damaged one) */
-static void gen_sanitize(struct gen_state *g)
+static float e2(float x)                 /* 2^x, about 0.1 % (main loop and audio: no libc) */
 {
-    unsigned i;
-    g->root %= 12u;
-    g->scale = (uint8_t)clampi(g->scale, 0, GEN_SCALES - 1);
-    g->density = (uint8_t)clampi(g->density, 1, 16);
-    g->length = (uint8_t)clampi(g->length, 1, 16);
-    g->accent = (uint8_t)clampi(g->accent, 0, 100);
-    g->slide = (uint8_t)clampi(g->slide, 0, 100);
-    g->spread = (uint8_t)clampi(g->spread, 0, 100);
-    g->octave = (uint8_t)clampi(g->octave, 1, 5);
-    g->engine = (uint8_t)clampi(g->engine, 0, FPL_ENGINES - 1);
-    g->harmonics = (uint8_t)clampi(g->harmonics, 0, 100);
-    g->timbre = (uint8_t)clampi(g->timbre, 0, 100);
-    g->morph = (uint8_t)clampi(g->morph, 0, 100);
-    g->freq = (int8_t)clampi(g->freq, -2, 2);
-    g->lpg = (int8_t)clampi(g->lpg, -50, 50);
-    g->mod_on = g->mod_on != 0;
-    g->mod_speed = (uint8_t)clampi(g->mod_speed, 0, 100);
-    g->mod_depth = (uint8_t)clampi(g->mod_depth, 0, 100);
-    g->evolve = g->evolve != 0;
-    g->midi_out = g->midi_out != 0;
-    g->speed = (uint8_t)clampi(g->speed, 0, 4);
-    g->triplet = g->triplet != 0;
-    g->chance = (uint8_t)clampi(g->chance, 0, 100);
-    g->rev_mix = (uint8_t)clampi(g->rev_mix, 0, 100);
-    g->rev_size = (uint8_t)clampi(g->rev_size, 0, 100);
-    g->rev_decay = (uint8_t)clampi(g->rev_decay, 0, 100);
-    g->rev_tone = (uint8_t)clampi(g->rev_tone, 0, 100);
-    g->del_mix = (uint8_t)clampi(g->del_mix, 0, 100);
-    g->del_div = (uint8_t)clampi(g->del_div, 0, 5);
-    g->del_fb = (uint8_t)clampi(g->del_fb, 0, 95);
-    for (i = 0; i < GEN_STEPS; i++) {
-        g->note_r[i] %= 100u;
-        g->oct_r[i] %= 100u;
-        g->acc_r[i] %= 100u;
-        g->sld_r[i] %= 100u;
-    }
-    /* run-time state, never taken from a record */
-    g->ready = 0;
-    g->page = NP_SOUND;
-    g->playing = g->play_step = g->flash = 0;
-    g->flash_until = 0;
+    int i = (int)x;
+    float f;
+    union { float f; int32_t i; } u;
+    if (x < (float)i)
+        i--;
+    f = x - (float)i;
+    if (i < -126)
+        return 0.0f;
+    if (i > 127)
+        i = 127;
+    u.i = (int32_t)(i + 127) << 23;
+    return u.f * (1.0f + f * (0.6951786f + f * (0.2261505f + f * 0.0780299f)));
 }
 
-/* what SAVE keeps, from the live state: the run-time fields zeroed, so two records compare equal when the music does */
+static float p_time(int v) { return 0.001f * e2((float)v * (14.0f / 127.0f)); }       /* 1 ms .. 16 s */
+static float p_glide(int v) { return v ? 0.002f * e2((float)v * (11.0f / 127.0f)) : 0.0f; } /* off, 2 ms .. 4 s */
+static float p_dfree(int v) { return 0.02f * e2((float)v * (6.2f / 127.0f)); }        /* 20 ms .. 1.47 s */
+static float p_cut_hz(int v) { return 20.0f * e2((float)v * (120.0f / 127.0f) / 12.0f); }
+
+/* ------------------------------------------------------------- presets --- */
+typedef struct {
+    char name[NAME_LEN];                 /* not terminated when full */
+    uint8_t count;                       /* parameters stored (NPR when saved); 0 = an empty slot (INIT) */
+    uint8_t p[PRESET_BYTES];             /* value - lo, in params.c's order */
+} preset_t;
+_Static_assert(sizeof(preset_t) * BANK_SLOTS == PLAT_STORE_MAX, "a bank of presets is one store object");
+
+static preset_t bank[NSLOTS];
+static uint8_t slot;                     /* the preset loaded (0 .. 127; shown 1 .. 128) */
+static char ed_name[NAME_LEN + 1];       /* the edit buffer's name */
+
+static void preset_put(preset_t *r, const char *name, const int16_t *v)   /* values into a record */
+{
+    uint32_t i;
+    memset(r, 0, sizeof *r);
+    for (i = 0; i < NAME_LEN && name[i]; i++)
+        r->name[i] = name[i];
+    r->count = NPR;
+    for (i = 0; i < NPR; i++)
+        r->p[i] = (uint8_t)(pclamp((int)i, v[i]) - PARAM[i].lo);
+}
+
+static void preset_get(const preset_t *r, int16_t *v, char *name)   /* a record into values (and its name) */
+{
+    uint32_t i;
+    if (v)
+        for (i = 0; i < NPR; i++)
+            v[i] = (int16_t)(r->count > i ? pclamp((int)i, PARAM[i].lo + r->p[i]) : PARAM[i].def);
+    if (!name)
+        return;
+    if (!r->count) {
+        memcpy(name, "INIT", 5);
+        return;
+    }
+    for (i = 0; i < NAME_LEN && r->name[i]; i++)
+        name[i] = r->name[i];
+    name[i] = 0;
+}
+
+static void factory_slot(uint32_t s)     /* what a slot holds until it is saved over */
+{
+    int16_t v[NPR];
+    uint32_t i;
+    memset(&bank[s], 0, sizeof bank[s]);
+    if ((int)s >= NFACTORY)
+        return;
+    for (i = 0; i < NPR; i++)
+        v[i] = PARAM[i].def;
+    for (i = 0; i < 24u && FACTORY[s].set[i][0] >= 0; i++)
+        v[FACTORY[s].set[i][0]] = (int16_t)FACTORY[s].set[i][1];
+    preset_put(&bank[s], FACTORY[s].name, v);
+}
+
+static void banks_load(void)
+{
+    uint32_t b, s;
+    for (b = 0; b < 2u; b++) {
+        int n = plat_store_size(OBJ_BANK0 + b) == (int)PLAT_STORE_MAX
+                    ? plat_store_load(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], PLAT_STORE_MAX)
+                    : -1;
+        for (s = 0; s < BANK_SLOTS; s++) {
+            const preset_t *r = &bank[b * BANK_SLOTS + s];
+            uint32_t i, ok = n == (int)PLAT_STORE_MAX && r->count <= PRESET_BYTES;
+            for (i = 0; ok && i < NAME_LEN && r->name[i]; i++)   /* (another firmware's object is not ours) */
+                ok = r->name[i] >= ' ' && r->name[i] <= 'Z';
+            if (!ok)
+                factory_slot(b * BANK_SLOTS + s);
+        }
+    }
+}
+
+static void slot_load(uint32_t s)        /* a slot into the edit buffer (its unsaved edits are dropped) */
+{
+    int16_t v[NPR];
+    uint32_t i;
+    slot = (uint8_t)(s % NSLOTS);
+    preset_get(&bank[slot], v, ed_name);
+    for (i = 0; i < NPR; i++)
+        val[i] = v[i];
+}
+
+static int edits_differ(void)            /* the edit buffer is not what its slot holds */
+{
+    int16_t v[NPR];
+    char n[NAME_LEN + 1];
+    uint32_t i;
+    preset_get(&bank[slot], v, n);
+    for (i = 0; i < NPR; i++)
+        if (v[i] != val[i])
+            return 1;
+    for (i = 0; i <= NAME_LEN; i++)
+        if (n[i] != ed_name[i])
+            return 1;
+        else if (!n[i])
+            break;
+    return 0;
+}
+
+static int slot_save(uint32_t s)         /* the edit buffer into slot s, and its bank to the store */
+{
+    int16_t v[NPR];
+    uint32_t i, b = s / BANK_SLOTS;
+    for (i = 0; i < NPR; i++)
+        v[i] = val[i];
+    preset_put(&bank[s], ed_name, v);
+    slot = (uint8_t)s;
+    return plat_store_save(OBJ_BANK0 + b, &bank[b * BANK_SLOTS], PLAT_STORE_MAX);
+}
+
+/* ------------------------------------------------------------ settings --- */
+#define SET_MAGIC 0x44565432u            /* "DVT2" (DVT1 was the generative v0.1's: defaults instead) */
+typedef struct {
+    uint32_t magic;
+    uint16_t tempo;
+    uint8_t slot;
+    int8_t octave;
+    int16_t gl[NGL];
+} settings_t;
+static settings_t saved_set;
+
+static volatile uint16_t tempo = 120;    /* BPM, the internal clock's (30 .. 300) */
+static int8_t octave;                    /* the keys' octave, -3 .. +3 (key 0 is F3) */
+
 static void settings_take(settings_t *s)
 {
+    uint32_t i;
     memset(s, 0, sizeof *s);
     s->magic = SET_MAGIC;
     s->tempo = tempo;
-    s->g = gen;
-    s->g.ready = 0;
-    s->g.page = NP_SOUND;
-    s->g.playing = s->g.play_step = s->g.flash = 0;
-    s->g.flash_until = 0;
-    memcpy(s->g.live, &s->g.harmonics, 3);   /* (the LFO's wander is not the music) */
+    s->slot = slot;
+    s->octave = octave;
+    for (i = 0; i < NGL; i++)
+        s->gl[i] = val[NPR + i];
 }
 
-static int settings_dirty(void)
-{
-    settings_t now;
-    settings_take(&now);
-    return memcmp(&now, &saved, sizeof now) != 0;
-}
-
-/* the saved settings, or the defaults with a new melody when there are none or they are another firmware's */
 static void settings_load(void)
 {
     settings_t s;
+    uint32_t i;
+    for (i = NPR; i < NPARAM; i++)
+        val[i] = PARAM[i].def;
     if (plat_store_load(OBJ_SETTINGS, &s, sizeof s) == (int)sizeof s && s.magic == SET_MAGIC) {
-        gen_sanitize(&s.g);
-        tempo = (uint16_t)clampi(s.tempo, 30, 300);
-        gen = s.g;
-        gen_start(0);
+        tempo = (uint16_t)clamp(s.tempo, 30, 300);
+        octave = (int8_t)clamp(s.octave, -3, 3);
+        for (i = 0; i < NGL; i++)
+            val[NPR + i] = (int16_t)pclamp((int)(NPR + i), s.gl[i]);
+        slot_load(s.slot);
     } else {
-        gen_defaults();
-        tempo = 120;
-        gen_start(1);
+        slot_load(0);
     }
-    settings_take(&saved);
+    settings_take(&saved_set);
 }
 
-static void settings_save(void)
+static int settings_save(void)           /* when they changed: 0 = saved or the same */
 {
     settings_t s;
     settings_take(&s);
-    if (plat_store_save(OBJ_SETTINGS, &s, sizeof s) == 0) {
-        saved = s;
-        app_say("SAVED", "");
-    } else {
-        app_say("SAVE", "FAILED");
-    }
+    if (!memcmp(&s, &saved_set, sizeof s))
+        return 0;
+    if (plat_store_save(OBJ_SETTINGS, &s, sizeof s))
+        return -1;
+    saved_set = s;
+    return 0;
 }
 
-/* ------------------------------------------------------------- the clock --- */
-/* The step sequencer (dsp/fpl_seq.c) wants a tick on every 1/16 and places slower divisions and triplets between
- * them itself. The ticks come from the internal clock (tempo), or from MIDI clock in (6 pulses a 1/16) while a
- * sender's clock is arriving; MIDI Start / Stop / Continue drive the transport either way. */
-static volatile uint32_t frames;         /* the audio's frames since boot: the time base, and entropy */
-static float clk_acc;                    /* the internal clock's frames since its last 1/16 */
-static float pulse_acc;                  /* and since its last MIDI clock pulse out (24 a quarter) */
-static uint32_t ext_last;                /* frames at the last MIDI clock pulse in */
-static uint32_t ext_period;              /* frames between pulses in, smoothed (the sender's tempo) */
-static uint8_t ext_pulses;               /* pulses in since the last 1/16 */
-static volatile uint8_t ext_on;          /* a sender's clock is arriving: it, not the tempo, ticks the sequencer */
+/* --------------------------------------------------------- the clock --- */
+/* No sequencer yet (v0.4): the clock times the synced delay, and PLAY runs it for MIDI clock out. A sender's clock
+ * (MIDI clock in, CLOCK AUTO) sets the tempo while it arrives; Start / Stop / Continue drive the transport. */
+static volatile uint32_t frames;         /* the audio's frames since boot */
+static float pulse_acc;                  /* frames since the last MIDI clock pulse out (24 a quarter) */
+static uint32_t ext_last, ext_period;    /* frames at the last pulse in; between pulses, smoothed */
+static volatile uint8_t ext_on;          /* a sender's clock is arriving */
+static volatile uint8_t running;
 static uint8_t was_running;
-static uint8_t ext_tick;                 /* a 1/16 from MIDI clock in, for the next block */
-
-uint32_t gen_entropy(void) { return frames * 2246822519u ^ (uint32_t)clk_acc; }
 
 #define MIDI_TO (TO_USB | TO_BLE)
 static void midi_rt_out(uint32_t status) { plat_midi_send(0x0Fu | status << 8, MIDI_TO); }
 
-/* dsp/fpl_seq.c: the melody on MIDI channel 1 (audio context); velocity 0 = note off */
-void fpl_midi_emit(unsigned note, unsigned velocity)
+static uint32_t tempo_now(void)          /* the sender's while its clock runs */
 {
-    if (velocity)
-        plat_midi_send(0x09u | 0x90u << 8 | (note & 0x7Fu) << 16 | (velocity & 0x7Fu) << 24, MIDI_TO);
-    else
-        plat_midi_send(0x08u | 0x80u << 8 | (note & 0x7Fu) << 16, MIDI_TO);
+    uint32_t p = ext_period;
+    if (ext_on)
+        return p ? (SR * 60u + p * 12u) / (p * 24u) : tempo;
+    return tempo;
 }
 
-static void midi_in(void)                /* audio interrupt: clock and transport in */
+static void clock_block(uint32_t n)
+{
+    float pulse = (float)SR * 60.0f / ((float)tempo * 24.0f);
+    if (ext_on && frames - ext_last > SR / 2u) {   /* the sender stopped: the internal clock again */
+        ext_on = 0;
+        ext_period = 0;
+    }
+    if (val[GL_MIDIOUT] && !ext_on) {
+        if (running) {
+            pulse_acc += (float)n;
+            while (pulse_acc >= pulse) {
+                pulse_acc -= pulse;
+                midi_rt_out(0xF8u);
+            }
+        } else {
+            pulse_acc = pulse;           /* the first pulse with Start */
+        }
+    }
+    if (running != was_running) {
+        if (val[GL_MIDIOUT] && !ext_on)
+            midi_rt_out(running ? 0xFAu : 0xFCu);
+        was_running = running;
+    }
+}
+
+/* ------------------------------------------------------ notes (audio) --- */
+/* The held notes, last on top: mono, last-note priority. Letting the top one go returns to the one under it
+ * (legato, no new attack); the sustain pedal keeps let-go notes until it is lifted. */
+#define HELD 16
+static struct { uint8_t note, vel, let_go; } held[HELD];
+static volatile uint8_t nheld;
+static uint8_t sustain;
+static volatile float midi_press, key_press, wheel;   /* 0..1 */
+static volatile uint8_t last_vel;
+static volatile uint8_t pc_pending;      /* a program change in, + 1, for the main loop */
+
+/* the main loop's notes (the keys) for the audio side: a single-producer queue */
+#define EVQ 32u
+static volatile uint32_t evq[EVQ];
+static volatile uint8_t evq_w, evq_r;
+enum { NQ_ON = 1, NQ_OFF, NQ_ALL_OFF };
+static void ev_push(uint32_t type, uint32_t note, uint32_t vel)
+{
+    uint8_t w = evq_w;
+    if ((uint8_t)((w + 1u) % EVQ) == evq_r)
+        return;                          /* full: dropped (the audio is not running) */
+    evq[w] = type << 16 | note << 8 | vel;
+    evq_w = (uint8_t)((w + 1u) % EVQ);
+}
+
+static float vel_curve(uint32_t v)       /* 1..127 to 0..1, by GLOBAL VEL CURVE */
+{
+    float x = (float)v / 127.0f;
+    if (val[GL_VCURVE] == 0)
+        return 1.0f - (1.0f - x) * (1.0f - x);   /* SOFT: loud sooner */
+    if (val[GL_VCURVE] == 2)
+        return x * x;                    /* HARD */
+    return x;
+}
+
+static void sound_top(int retrigger)
+{
+    if (!nheld) {
+        fpl_gate_off();
+        return;
+    }
+    fpl_gate_on((float)held[nheld - 1u].note, vel_curve(held[nheld - 1u].vel), retrigger);
+}
+
+static void held_drop(uint32_t i)
+{
+    for (; i + 1u < nheld; i++)
+        held[i] = held[i + 1u];
+    nheld--;
+}
+
+static void note_on(uint32_t note, uint32_t vel)
+{
+    uint32_t i, was = nheld;
+    for (i = 0; i < nheld; i++)
+        if (held[i].note == note) {
+            held_drop(i);
+            break;
+        }
+    if (nheld == HELD)
+        held_drop(0);
+    held[nheld].note = (uint8_t)note;
+    held[nheld].vel = (uint8_t)(vel ? vel : 1u);
+    held[nheld].let_go = 0;
+    nheld++;
+    last_vel = (uint8_t)vel;
+    /* MONO: every note attacks; LEGATO: only one that starts a phrase */
+    sound_top(val[PR_VMODE] == 0 || was == 0);
+}
+
+static void note_off(uint32_t note)
+{
+    uint32_t i;
+    for (i = 0; i < nheld; i++)
+        if (held[i].note == note) {
+            if (sustain) {
+                held[i].let_go = 1;
+                return;
+            }
+            if (i + 1u == nheld) {
+                held_drop(i);
+                sound_top(0);            /* back to the note under it, or the release */
+            } else {
+                held_drop(i);
+            }
+            return;
+        }
+}
+
+static void sustain_set(int on)
+{
+    uint32_t i, top;
+    sustain = (uint8_t)on;
+    if (on || !nheld)
+        return;
+    top = held[nheld - 1u].note;
+    for (i = nheld; i-- > 0;)
+        if (held[i].let_go)
+            held_drop(i);
+    if (!nheld)
+        fpl_gate_off();
+    else if (held[nheld - 1u].note != top)
+        sound_top(0);
+}
+
+static void all_off(void)
+{
+    nheld = 0;
+    sustain = 0;
+    midi_press = 0.0f;
+    fpl_gate_off();
+}
+
+static void midi_cc(uint32_t cc, uint32_t v)
+{
+    uint32_t i;
+    if (cc == 1u)
+        wheel = (float)v / 127.0f;
+    else if (cc == 64u)
+        sustain_set(v >= 64u);
+    else if (cc == 120u || cc == 123u)
+        all_off();
+    else
+        for (i = 0; i < NPR; i++)
+            if (PARAM[i].cc == cc) {
+                int lo = PARAM[i].lo, span = PARAM[i].hi - lo;
+                val[i] = (int16_t)(lo + ((int)v * span + 63) / 127);
+                break;
+            }
+}
+
+static void midi_in(void)                /* audio interrupt: everything MIDI in */
 {
     uint32_t pkt;
     int port;
     while (plat_midi_in(&pkt, &port)) {
-        uint32_t st = (pkt >> 8) & 0xFFu;
-        if (st == 0xF8u) {               /* a clock pulse: 6 make a 1/16 */
+        uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu, ch = st & 0x0Fu;
+        if (st == 0xF8u) {               /* clock: 24 a quarter */
             uint32_t d = frames - ext_last;
+            if (val[GL_CLOCK] != 0)
+                continue;                /* CLOCK INT: ours */
             if (ext_on && d > 64u && d < SR)
                 ext_period = ext_period ? (ext_period * 7u + d) / 8u : d;
             ext_last = frames;
             ext_on = 1;
-            if (running && ++ext_pulses >= 6u) {
-                ext_pulses = 0;
-                ext_tick = 1;
-            }
-        } else if (st == 0xFAu) {        /* Start: from the top */
-            ext_pulses = 0;
-            running = 0;                 /* (the sequencer restarts at its next block: fpl_seq.c started) */
-            fpl_seq.running = 0;
-            fpl_seq_block();
+            continue;
+        }
+        if (st == 0xFAu || st == 0xFBu) {
             running = 1;
-            ext_tick = 1;
-        } else if (st == 0xFBu) {        /* Continue */
-            running = 1;
-        } else if (st == 0xFCu) {        /* Stop */
+            continue;
+        }
+        if (st == 0xFCu) {
             running = 0;
+            continue;
         }
-    }
-    if (ext_on && frames - ext_last > SR / 2u) {   /* the sender's clock stopped: the internal clock again */
-        ext_on = 0;
-        ext_period = 0;
+        if (st < 0x80u || st >= 0xF0u || (val[GL_CH] && ch != (uint32_t)(val[GL_CH] - 1)))
+            continue;
+        switch (st & 0xF0u) {
+        case 0x90u:                      /* (velocity 0 is a note off) */
+            if (d2)
+                note_on(d1, d2);
+            else
+                note_off(d1);
+            break;
+        case 0x80u:
+            note_off(d1);
+            break;
+        case 0xA0u:                      /* poly pressure: the note sounding's */
+            if (nheld && held[nheld - 1u].note == d1)
+                midi_press = (float)d2 / 127.0f;
+            break;
+        case 0xB0u:
+            midi_cc(d1, d2);
+            break;
+        case 0xC0u:
+            if (val[GL_PC])
+                pc_pending = (uint8_t)(d1 + 1u);
+            break;
+        case 0xD0u:
+            midi_press = (float)d1 / 127.0f;
+            break;
+        case 0xE0u: {
+            int32_t b = (int32_t)(d1 | d2 << 7) - 8192;
+            fpl_bend((float)b * (float)val[PR_BEND] / 8192.0f);
+            break;
+        }
+        default:
+            break;
+        }
     }
 }
 
-/* one block's clock: a 1/16 for the sequencer when one falls in it, MIDI clock out while MIDI OUT is on */
-static void clock_block(uint32_t n)
+static void keys_in(void)                /* the main loop's queue */
 {
-    uint32_t bpm = tempo;
-    float tick_frames = (float)SR * 60.0f / ((float)bpm * 4.0f);
-    int tick = 0;
-    if (ext_on) {
-        tick = ext_tick;
-        ext_tick = 0;
-        clk_acc = 0.0f;
-    } else if (running) {
-        clk_acc += (float)n;
-        if (clk_acc >= tick_frames) {
-            clk_acc -= tick_frames;
-            if (clk_acc > tick_frames)   /* (the tempo was turned far down: no burst of ticks) */
-                clk_acc = 0.0f;
-            tick = 1;
-        }
-    } else {
-        clk_acc = tick_frames;           /* stopped: the first block after PLAY ticks at once */
+    while (evq_r != evq_w) {
+        uint32_t e = evq[evq_r], type = e >> 16;
+        evq_r = (uint8_t)((evq_r + 1u) % EVQ);
+        if (type == NQ_ON)
+            note_on(e >> 8 & 0x7Fu, e & 0x7Fu);
+        else if (type == NQ_OFF)
+            note_off(e >> 8 & 0x7Fu);
+        else
+            all_off();
     }
-    if (fpl_midi_out && !ext_on) {
-        if (running) {
-            pulse_acc += (float)n;
-            while (pulse_acc >= tick_frames / 6.0f) {
-                pulse_acc -= tick_frames / 6.0f;
-                midi_rt_out(0xF8u);
-            }
-        } else {
-            pulse_acc = tick_frames / 6.0f;
-        }
-    }
-    if (running != was_running) {
-        if (fpl_midi_out && !ext_on)
-            midi_rt_out(running ? 0xFAu : 0xFCu);
-        was_running = running;
-    }
-    if (tick)
-        fpl_clock_tick();
 }
 
-/* the tempo shown: the sender's while its clock runs */
-static uint32_t tempo_now(void)
+/* the live values into the voice's and the effects' parameters, once a block */
+static float delay_seconds(void)
 {
-    uint32_t p = ext_period;
-    if (ext_on)
-        return p ? (SR * 60u + p * 12u) / (p * 24u) : 0;
-    return tempo;
+    int v = val[PR_DTIME];
+    if (val[PR_DSYNC]) {
+        uint32_t bpm = tempo_now();
+        float s = DIV_Q[v * NDIV / 128] * 60.0f / (float)(bpm ? bpm : 120u);
+        while (s > FPL_DELAY_MAX_S)
+            s *= 0.5f;
+        return s;
+    }
+    return p_dfree(v);
 }
 
-/* ------------------------------------------------------------- the sound --- */
+static float c01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
+
+static void voice_params(void)
+{
+    float press = midi_press > key_press ? midi_press : key_press;
+    int pd = val[GL_PRESS];
+    float vib = wheel * 0.6f;
+    if (pd == 4 && press * 0.6f > vib)
+        vib = press * 0.6f;
+    fpl.engine = val[PR_ENGINE];
+    fpl.harmonics = c01((float)val[PR_HARM] / 127.0f);
+    fpl.timbre = c01((float)val[PR_TIMB] / 127.0f + (pd == 1 ? press * 0.5f : 0.0f));
+    fpl.morph = c01((float)val[PR_MORPH] / 127.0f + (pd == 2 ? press * 0.5f : 0.0f));
+    fpl.transpose = (float)val[PR_COARSE] + (float)val[PR_FINE] * 0.01f + (float)(val[GL_TUNE] - 440) * 0.03935f;
+    fpl.vibrato = vib;
+    fpl.glide = p_glide(val[PR_GLIDE]);
+    fpl.filter_type = val[PR_FTYPE];
+    fpl.cutoff = (float)val[PR_CUTOFF] * (120.0f / 127.0f) + (pd == 3 ? press * 48.0f : 0.0f);
+    fpl.resonance = (float)val[PR_RES] / 127.0f;
+    fpl.key_track = (float)val[PR_KEYTRK] / 127.0f;
+    fpl.fenv_amount = (float)val[PR_FENV] / 64.0f;
+    fpl.fvel_amount = (float)val[PR_FVEL] / 127.0f;
+    fpl.amp_a = p_time(val[PR_AA]);
+    fpl.amp_d = p_time(val[PR_AD]);
+    fpl.amp_s = (float)val[PR_AS] / 127.0f;
+    fpl.amp_r = p_time(val[PR_AR]);
+    fpl.amp_mode = val[PR_AMODE];
+    fpl.avel_amount = (float)val[PR_AVEL] / 127.0f;
+    fpl.mod_a = p_time(val[PR_MA]);
+    fpl.mod_d = p_time(val[PR_MD]);
+    fpl.mod_s = (float)val[PR_MS] / 127.0f;
+    fpl.mod_r = p_time(val[PR_MR]);
+    fpl_fx.rev_mix = (float)val[PR_RMIX] / 127.0f;
+    fpl_fx.rev_size = (float)val[PR_RSIZE] / 127.0f;
+    fpl_fx.rev_decay = val[PR_RDECAY] >= 127 ? 1.0f : (float)val[PR_RDECAY] * (0.98f / 127.0f);
+    fpl_fx.rev_tone = (float)val[PR_RTONE] / 127.0f;
+    fpl_fx.del_mix = (float)val[PR_DMIX] / 127.0f;
+    fpl_fx.del_feedback = (float)val[PR_DFB] * (0.95f / 127.0f);
+    fpl_fx.del_seconds = delay_seconds();
+}
+
+/* ------------------------------------------------------------ the sound --- */
 static int32_t block[2 * FPL_BLOCK];
 static float gain_now;
+static volatile uint8_t cpu_now, cpu_peak;   /* the render's share of its time, %: the last, and the most (decaying) */
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t at, i;
     float gain = (float)master_q12 / 4096.0f;   /* MASTER, read once a block */
+    uint32_t t0 = plat_ticks24(), pct;
     midi_in();
+    keys_in();
     for (at = 0; at < n; at += FPL_BLOCK) {
         uint32_t m = n - at < FPL_BLOCK ? n - at : FPL_BLOCK;
-        fpl_seq.running = running;
         clock_block(m);
-        fpl_seq_block();
+        voice_params();
         memset(block, 0, sizeof block);
         fpl_render_add(block);
         for (i = 0; i < m; i++) {
@@ -266,6 +550,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         frames += m;
     }
+    /* the time it took, against the time the frames last (24 ticks a microsecond) */
+    pct = (plat_ticks24() - t0) * 100u / (n * (PLAT_TICKS_PER_US * 1000000u / SR) + 1u);
+    cpu_now = (uint8_t)(pct > 255u ? 255u : pct);
+    if (cpu_now >= cpu_peak)
+        cpu_peak = cpu_now;
+    else if (!(frames & 0x3FFFu) && cpu_peak)
+        cpu_peak--;                      /* (a point every 0.37 s) */
 }
 
 void app_panic(void)
@@ -277,10 +568,12 @@ void app_panic(void)
 void app_init(void)
 {
     fpl_voice_init();
+    banks_load();
     settings_load();
+    touch_on(1);                         /* velocity and pressure: the keys' readings on */
 }
 
-/* ------------------------------------------------------------------- UI --- */
+/* -------------------------------------------------------------------- UI --- */
 /* Black screen, white / yellow / orange / red: FM-PLAITS's colours. */
 #define D_YELLOW RGB(255, 214, 0)
 #define D_ORANGE RGB(255, 120, 0)
@@ -288,17 +581,23 @@ void app_init(void)
 #define D_GRAY RGB(128, 128, 128)
 #define D_DIM RGB(64, 64, 64)
 #define D_CELL RGB(24, 24, 24)
-#define D_LANE RGB(8, 12, 8)
 
 static struct {
+    uint8_t page, back;                  /* the page shown; the one SAVE returns to */
     char msg[2][24];                     /* a short message in the footer */
     uint32_t msg_until;
     uint32_t btn, keys;                  /* held at the last input */
+    int8_t key_note[NKEYS];              /* the note each held key plays */
+    int8_t last_key;                     /* the key played last: its pressure counts */
+    uint32_t save_ms;                    /* SAVE went down (held: the SAVE page) */
+    uint8_t save_held;
+    uint8_t target, cursor;              /* the SAVE page: the slot it saves to; the name's character being set */
     uint32_t sig[3];                     /* what each band shows: drawn again when it changes */
-    int8_t scope[224];                   /* the SOUND page's oscilloscope, scaled */
+    int8_t scope[224];
     uint32_t scope_rev, scope_ms;
-    uint8_t dirty;                       /* the live state differs from the saved one: SAVE lit */
+    uint8_t dirty;
     uint8_t redraw;
+    uint8_t shift;                       /* SEL held: K1..K4's second row */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -316,14 +615,6 @@ static void text_cpy(char *d, const char *s)   /* (the FM-1's libc has no strcpy
     text_cat(d, s);
 }
 
-static uint32_t text_len(const char *s)
-{
-    uint32_t n = 0;
-    while (s[n])
-        n++;
-    return n;
-}
-
 static void int_text(int32_t v, char *b)     /* signed, no padding */
 {
     char t[12];
@@ -339,12 +630,126 @@ static void int_text(int32_t v, char *b)     /* signed, no padding */
     *b = 0;
 }
 
+static void signed_text(int32_t v, char *b)  /* "+1", "0", "-1" */
+{
+    if (v > 0) {
+        *b++ = '+';
+    }
+    int_text(v, b);
+}
+
+static void slot_text(uint32_t s, char *b)   /* "001" .. "128" */
+{
+    s++;
+    b[0] = (char)('0' + s / 100u);
+    b[1] = (char)('0' + s / 10u % 10u);
+    b[2] = (char)('0' + s % 10u);
+    b[3] = 0;
+}
+
+static void note_text(int n, char *b)
+{
+    static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    if (n < 0)
+        n = 0;
+    text_cpy(b, NN[n % 12]);
+    int_text(n / 12 - 1, b + (NN[n % 12][1] ? 2 : 1));
+}
+
 static uint32_t sig_mix(uint32_t h, const void *p, uint32_t n)
 {
     const uint8_t *b = (const uint8_t *)p;
     while (n--)
         h = (h ^ *b++) * 16777619u;
     return h;
+}
+
+/* a value as the screen shows it */
+static void param_text(int p, char *b)
+{
+    int v = val[p];
+    char t[12];
+    switch (PARAM[p].fmt) {
+    case F_SIGNED: signed_text(v, b); break;
+    case F_SEMI:
+        signed_text(v, b);
+        text_cat(b, " ST");
+        break;
+    case F_CENT:
+        signed_text(v, b);
+        text_cat(b, " CT");
+        break;
+    case F_ENGINE: text_cpy(b, fpl_engine_name((unsigned)v)); break;
+    case F_GLIDE:
+        if (!v) {
+            text_cpy(b, "OFF");
+            break;
+        }
+        /* fall through */
+    case F_TIME: {
+        float s = PARAM[p].fmt == F_GLIDE ? p_glide(v) : p_time(v);
+        if (s < 1.0f) {
+            int_text((int32_t)(s * 1000.0f + 0.5f), b);
+            text_cat(b, " MS");
+        } else {
+            int_text((int32_t)s, b);
+            text_cat(b, ".");
+            int_text((int32_t)(s * 10.0f) % 10, t);
+            text_cat(b, t);
+            text_cat(b, " S");
+        }
+        break;
+    }
+    case F_VMODE: text_cpy(b, VMODE_NAME[v & 1]); break;
+    case F_FTYPE: text_cpy(b, FTYPE_NAME[v % 3]); break;
+    case F_HZ: {
+        float hz = p_cut_hz(v);
+        if (hz >= 1000.0f) {
+            int_text((int32_t)(hz / 1000.0f), b);
+            text_cat(b, ".");
+            int_text((int32_t)(hz / 100.0f) % 10, t);
+            text_cat(b, t);
+            text_cat(b, "K");
+        } else {
+            int_text((int32_t)(hz + 0.5f), b);
+        }
+        break;
+    }
+    case F_PCT:
+        int_text((v * 100 + 63) / 127, b);
+        text_cat(b, "%");
+        break;
+    case F_AMODE: text_cpy(b, AMODE_NAME[v & 1]); break;
+    case F_RDECAY:
+        if (v >= 127)
+            text_cpy(b, "FRZ");
+        else
+            int_text(v, b);
+        break;
+    case F_DTIME:
+        if (val[PR_DSYNC])
+            text_cpy(b, DIV_NAME[v * NDIV / 128]);
+        else {
+            int_text((int32_t)(p_dfree(v) * 1000.0f + 0.5f), b);
+            text_cat(b, " MS");
+        }
+        break;
+    case F_ONOFF: text_cpy(b, v ? "ON" : "OFF"); break;
+    case F_CH:
+        if (!v)
+            text_cpy(b, "OMNI");
+        else
+            int_text(v, b);
+        break;
+    case F_PRESS: text_cpy(b, PRESS_NAME[v % 5]); break;
+    case F_CURVE: text_cpy(b, CURVE_NAME[v % 3]); break;
+    case F_HZ_A4:
+        int_text(v, b);
+        text_cat(b, " HZ");
+        break;
+    case F_CLOCK: text_cpy(b, CLOCK_NAME[v & 1]); break;
+    default: int_text(v, b); break;
+    }
 }
 
 void app_say(const char *a, const char *b)
@@ -359,7 +764,7 @@ void app_say(const char *a, const char *b)
     ui.msg[1][i] = 0;
     ui.msg_until = plat_ms() + 1400u;
     ui.redraw = 1;
-    if (ann_on()) {                          /* and to a screen reader (announce.c, fm1-reader) */
+    if (ann_on()) {                      /* and to a screen reader (announce.c, fm1-reader) */
         t[0] = 0;
         text_cat(t, ui.msg[0]);
         if (ui.msg[1][0]) {
@@ -370,293 +775,267 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static const char *const PAGE_NAME[GEN_PAGES] = {"SOUND", "SEQ", "GROOVE", "REVERB", "DELAY", "MENU"};
-static const char *const SPEED_NAME[5] = {"/16", "/8", "/4", "/2", "X1"};
-static const char *const TIME_NAME[6] = {"1/16", "1/8T", "1/8", "3/16", "1/4", "1/2"};
-
-/* the four knobs' labels and values on this page */
-static void knob_texts(char lab[4][12], char val[4][12], uint16_t col[4])
+static int knob_param(uint32_t k)        /* the parameter on knob k now (-1: none) */
 {
-    const uint8_t *v = gen.mod_on ? gen.live : &gen.harmonics;
-    uint32_t i;
-    for (i = 0; i < 4; i++) {
-        text_cpy(lab[i], "-");
-        text_cpy(val[i], "-");
-        col[i] = D_DIM;
-    }
-    switch (gen.page) {
-    case NP_SOUND:
-        text_cpy(lab[0], "HARMONIC");
-        text_cpy(lab[1], "TIMBRE");
-        text_cpy(lab[2], "MORPH");
-        text_cpy(lab[3], "FREQ");
-        for (i = 0; i < 3; i++) {
-            int_text(v[i], val[i]);
-            col[i] = gen.mod_on ? D_ORANGE : D_YELLOW;
-        }
-        val[3][0] = 0;
-        if (gen.freq > 0)
-            text_cpy(val[3], "+");
-        int_text(gen.freq, val[3] + text_len(val[3]));
-        text_cat(val[3], " OCT");
-        col[3] = C_WHITE;
-        break;
-    case NP_SEQ:
-        text_cpy(lab[0], "ROOT");
-        text_cpy(lab[1], "SCALE");
-        text_cpy(lab[2], "DENSITY");
-        text_cpy(lab[3], "LENGTH");
-        text_cpy(val[0], gen_note_name(gen.root));
-        text_cpy(val[1], gen_scale_name(gen.scale));
-        int_text(gen.density, val[2]);
-        int_text(gen.length, val[3]);
-        col[0] = col[1] = D_YELLOW;
-        col[2] = col[3] = D_ORANGE;
-        break;
-    case NP_GROOVE:
-        text_cpy(lab[0], "SPEED");
-        text_cpy(lab[1], "TRIPLET");
-        text_cpy(lab[2], "CHANCE");
-        text_cpy(lab[3], "SLIDE");
-        text_cpy(val[0], SPEED_NAME[gen.speed % 5u]);
-        text_cpy(val[1], gen.triplet ? "ON" : "OFF");
-        int_text(gen.chance, val[2]);
-        text_cat(val[2], "%");
-        int_text(gen.slide, val[3]);
-        col[0] = col[2] = D_YELLOW;
-        col[1] = gen.triplet ? D_RED : D_GRAY;
-        col[3] = D_ORANGE;
-        break;
-    case NP_REVERB:
-        text_cpy(lab[0], "MIX");
-        text_cpy(lab[1], "SIZE");
-        text_cpy(lab[2], "DECAY");
-        text_cpy(lab[3], "TONE");
-        int_text(gen.rev_mix, val[0]);
-        int_text(gen.rev_size, val[1]);
-        if (gen.rev_decay >= 99u)
-            text_cpy(val[2], "FRZ");
-        else
-            int_text(gen.rev_decay, val[2]);
-        if (gen.rev_tone < 35u)
-            text_cpy(val[3], "DARK");
-        else
-            int_text(gen.rev_tone, val[3]);
-        col[0] = col[1] = col[2] = D_RED;
-        col[3] = D_ORANGE;
-        break;
-    case NP_DELAY:
-        text_cpy(lab[0], "MIX");
-        text_cpy(lab[1], "TIME");
-        text_cpy(lab[2], "FEEDBACK");
-        int_text(gen.del_mix, val[0]);
-        text_cpy(val[1], TIME_NAME[gen.del_div % 6u]);
-        int_text(gen.del_fb, val[2]);
-        col[0] = col[2] = D_ORANGE;
-        col[1] = D_YELLOW;
-        break;
-    default:
-        text_cpy(lab[0], "MIDI OUT");
-        text_cpy(lab[1], "LFO SPEED");
-        text_cpy(lab[2], "LFO DEPTH");
-        text_cpy(val[0], gen.midi_out ? "ON" : "OFF");
-        int_text(gen.mod_speed, val[1]);
-        int_text(gen.mod_depth, val[2]);
-        col[0] = D_YELLOW;
-        col[1] = col[2] = D_ORANGE;
-        break;
-    }
+    const page_t *pg = &PAGE[ui.page];
+    return ui.shift ? pg->s[k] : pg->k[k];
+}
+
+static void say_param(int p)
+{
+    char t[16];
+    param_text(p, t);
+    app_say(PARAM[p].label, t);
 }
 
 /* a screen reader that has just started listening (or asks) hears the page */
 static void speak(void)
 {
-    char t[160], lab[4][12], val[4][12], n[12];
-    uint16_t col[4];
-    uint32_t i;
+    char t[200], v[16], n[8];
+    uint32_t k;
     if (ann_on() && ann_where()) {
-        knob_texts(lab, val, col);
         t[0] = 0;
         text_cat(t, APP_NAME ". ");
-        text_cat(t, PAGE_NAME[gen.page % GEN_PAGES]);
-        text_cat(t, ". ");
-        text_cat(t, fpl_engine_name(gen.engine));
-        text_cat(t, ". ");
-        int_text((int32_t)tempo_now(), n);
+        text_cat(t, PAGE[ui.page].name);
+        text_cat(t, ". PRESET ");
+        int_text(slot + 1, n);
         text_cat(t, n);
-        text_cat(t, " BPM");
-        for (i = 0; i < 4; i++)
-            if (lab[i][0] != '-') {
-                text_cat(t, ". ");
-                text_cat(t, lab[i]);
-                text_cat(t, " ");
-                text_cat(t, val[i]);
-            }
+        text_cat(t, " ");
+        text_cat(t, ed_name);
+        text_cat(t, ". ");
+        text_cat(t, fpl_engine_name((unsigned)val[PR_ENGINE]));
+        for (k = 0; k < 4u; k++) {
+            int p = knob_param(k);
+            if (p < 0)
+                continue;
+            param_text(p, v);
+            text_cat(t, ". ");
+            text_cat(t, PARAM[p].label);
+            text_cat(t, " ");
+            text_cat(t, v);
+        }
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(plat_ms());
 }
 
-/* ------------------------------------------------------------- controls --- */
-/* detents since the last frame, faster when turned fast (for the 0..100 values) */
-static int accel(int32_t e)
+/* ------------------------------------------------------------ controls --- */
+static int accel(int32_t e)              /* detents since the last frame, faster when turned fast */
 {
     int32_t a = e < 0 ? -e : e;
     return (int)(a >= 4 ? e * 4 : a >= 2 ? e * 2 : e);
 }
 
+static void param_turn(int p, int32_t e)
+{
+    int span = PARAM[p].hi - PARAM[p].lo;
+    int v = pclamp(p, val[p] + (span > 24 ? accel(e) : (int)e));
+    if (v == val[p])
+        return;
+    val[p] = (int16_t)v;
+    say_param(p);
+}
+
+static void page_show(uint32_t pg)
+{
+    if (ui.page == PG_SAVE && pg != PG_SAVE)
+        app_say("SAVE", "CANCELLED");
+    if ((ui.page == PG_GLOBAL || ui.page == PG_MIDI) && pg != PG_GLOBAL && pg != PG_MIDI)
+        settings_save();                 /* the global settings keep when their pages close */
+    ui.page = (uint8_t)pg;
+    ui.redraw = 1;
+    if (ann_on())
+        ann_say(PAGE[pg].name, 0, ANN_NOW);
+}
+
+static void page_button(uint32_t first, uint32_t second)   /* a section's button: its first page, then the next */
+{
+    page_show(ui.page == first ? second : first);
+}
+
+static uint32_t out_ch(void) { return val[GL_CH] ? (uint32_t)(val[GL_CH] - 1) : 0u; }
+
+static void key_note_out(uint32_t on, uint32_t note, uint32_t vel)
+{
+    if (!val[GL_MIDIOUT])
+        return;
+    if (on)
+        plat_midi_send(0x09u | (0x90u | out_ch()) << 8 | note << 16 | vel << 24, MIDI_TO);
+    else
+        plat_midi_send(0x08u | (0x80u | out_ch()) << 8 | note << 16, MIDI_TO);
+}
+
+static void save_open(void)
+{
+    ui.back = ui.page;
+    ui.target = slot;
+    ui.cursor = 0;
+    page_show(PG_SAVE);
+}
+
+static void save_do(uint32_t s)
+{
+    char t[24];
+    int r = slot_save(s);
+    settings_save();
+    slot_text(s, t);
+    text_cat(t, " ");
+    text_cat(t, ed_name);
+    app_say(r ? "SAVE FAILED" : "SAVED", t);
+}
+
+static void name_char(int32_t e)         /* the SAVE page: the character at the cursor */
+{
+    static const char CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-#.";
+    int32_t n = (int32_t)sizeof CH - 1, i;
+    uint32_t at = ui.cursor, len = 0;
+    while (ed_name[len])
+        len++;
+    while (len <= at) {                  /* (the cursor past the end: spaces up to it) */
+        ed_name[len++] = ' ';
+        ed_name[len] = 0;
+    }
+    for (i = 0; i < n && CH[i] != ed_name[at]; i++)
+        ;
+    if (i >= n)
+        i = 0;
+    ed_name[at] = CH[((i + e) % n + n) % n];
+    for (len = NAME_LEN; len > 0 && (ed_name[len - 1u] == ' ' || !ed_name[len - 1u]); len--)
+        ed_name[len - 1u] = 0;           /* trailing spaces off */
+}
+
 static void input(void)
 {
-    uint32_t btn = plat_buttons(), keys = plat_keys(), pressed = btn & ~ui.btn, down = keys & ~ui.keys, k;
+    uint32_t btn = plat_buttons(), pressed = btn & ~ui.btn, released = ui.btn & ~btn, keys, k, now = plat_ms();
     int32_t e[NE];
-    char t[24];
     for (k = 0; k < NE; k++)
         e[k] = plat_enc((int)k);
+
+    /* the keys: notes with their velocity, the last one's pressure */
+    touch_poll();
+    keys = touch_keys();
+    for (k = 0; k < NKEYS; k++) {
+        uint32_t bit = 1u << k;
+        if ((keys & bit) && !(ui.keys & bit)) {
+            int32_t note = clamp(53 + (int32_t)k + 12 * octave, 0, 127);
+            uint32_t v = touch_vel(k);
+            if (v < 1u)
+                v = 1u;
+            ui.key_note[k] = (int8_t)note;
+            ui.last_key = (int8_t)k;
+            if (val[GL_LOCAL])
+                ev_push(NQ_ON, (uint32_t)note, v);
+            key_note_out(1, (uint32_t)note, v);
+        } else if (!(keys & bit) && (ui.keys & bit)) {
+            if (val[GL_LOCAL])
+                ev_push(NQ_OFF, (uint32_t)ui.key_note[k], 0);
+            key_note_out(0, (uint32_t)ui.key_note[k], 0);
+        }
+    }
+    if (keys && ui.last_key >= 0 && (keys >> ui.last_key & 1u)) {
+        uint32_t pr = touch_pressure((uint32_t)ui.last_key);
+        if (pr != (uint32_t)(key_press * 127.0f + 0.5f) && val[GL_MIDIOUT])
+            plat_midi_send(0x0Au | (0xA0u | out_ch()) << 8 | (uint32_t)ui.key_note[ui.last_key] << 16 | pr << 24,
+                           MIDI_TO);
+        key_press = (float)pr / 127.0f;
+    } else {
+        key_press = 0.0f;
+    }
+    ui.keys = keys;
+
+    /* the buttons */
+    ui.shift = (uint8_t)(btn >> B_SEL & 1u);
     if (pressed >> B_HOME & 1u)
-        gen.page = NP_SOUND;
-    if (pressed >> B_SEQ & 1u)
-        gen.page = (uint8_t)((gen.page + 1u) % GEN_PAGES);
+        page_show(PG_HOME);
+    if (pressed >> B_EDIT & 1u)
+        page_button(PG_OSC, PG_FILTER);
+    if (pressed >> B_ENV & 1u)
+        page_button(PG_AMP, PG_MOD);
+    if (pressed >> B_FX & 1u)
+        page_button(PG_REVERB, PG_DELAY);
+    if (pressed >> B_GLO & 1u)
+        page_button(PG_GLOBAL, PG_MIDI);
+    if (pressed >> B_LFO & 1u)
+        app_say("LFO", "COMES IN V0.3");
+    if ((pressed >> B_ARP & 1u) || (pressed >> B_SEQ & 1u) || (pressed >> B_REC & 1u))
+        app_say("PATTERNS", "COME IN V0.4");
     if (pressed >> B_PLAY & 1u) {
-        running = !running;
-        app_say(running ? "PLAY" : "STOP", ext_on ? "EXT CLOCK" : "");
+        running = (uint8_t)!running;
+        app_say("CLOCK", running ? "RUNNING" : "STOPPED");
     }
-    if (pressed >> B_FX & 1u) {
-        gen_generate();
-        app_say("NEW MELODY", "");
+    if ((pressed >> B_OCTDN & 1u) || (pressed >> B_OCTUP & 1u)) {
+        char t[8];
+        octave = (int8_t)clamp(octave + ((pressed >> B_OCTUP & 1u) ? 1 : -1), -3, 3);
+        signed_text(octave, t);
+        app_say("OCTAVE", t);
     }
-    if (pressed >> B_EDIT & 1u) {
-        gen_mutate(3);
-        app_say("MUTATE", "");
+    if (pressed >> B_SAVE & 1u) {
+        ui.save_ms = now;
+        ui.save_held = 0;
+        if (ui.page == PG_SAVE) {        /* the SAVE page: SAVE saves */
+            save_do(ui.target);
+            ui.save_held = 1;            /* (its release does nothing more) */
+            ui.page = ui.back;
+            ui.redraw = 1;
+        }
     }
-    if (pressed >> B_REC & 1u) {
-        gen_undo();
-        app_say("BACK TO", "PREVIOUS");
+    if ((btn >> B_SAVE & 1u) && !ui.save_held && now - ui.save_ms >= 500u) {
+        ui.save_held = 1;                /* held: choose a slot and a name */
+        save_open();
     }
-    if (pressed >> B_ENV & 1u) {
-        gen_random_sound();
-        app_say("RANDOM SOUND", "");
+    if ((released >> B_SAVE & 1u) && !ui.save_held)
+        save_do(slot);                   /* a tap: over the preset loaded */
+    ui.btn = btn;
+
+    /* the encoders */
+    if (ui.page == PG_SAVE) {
+        if (e[EN_PRESET])
+            ui.target = (uint8_t)(((int32_t)ui.target + NSLOTS + accel(e[EN_PRESET]) % NSLOTS) % NSLOTS);
+        if (e[EN_K1])
+            ui.cursor = (uint8_t)clamp(ui.cursor + e[EN_K1], 0, NAME_LEN - 1);
+        if (e[EN_K2])
+            name_char(e[EN_K2]);
+        return;
     }
-    if (pressed >> B_LFO & 1u) {
-        gen_mod_toggle();
-        app_say("RANDOM LFO", gen.mod_on ? "ON" : "OFF");
-    }
-    if (pressed >> B_ARP & 1u) {
-        gen_evolve_toggle();
-        app_say("EVOLVE", gen.evolve ? "8 BARS" : "OFF");
-    }
-    if (pressed >> B_SAVE & 1u)
-        settings_save();
-    if (pressed >> B_OCTUP & 1u)
-        gen_seq_edit(NG_OCTAVE, 1);
-    if (pressed >> B_OCTDN & 1u)
-        gen_seq_edit(NG_OCTAVE, -1);
-    /* everywhere: SELECT tempo, PRESET engine, ALGORITHM low pass gate */
-    if (e[EN_SELECT] && !ext_on) {
-        tempo = (uint16_t)clampi(tempo + accel(e[EN_SELECT]), 30, 300);
-        fpl_fx.tempo = tempo;
-    }
-    if (e[EN_PRESET]) {
-        gen_engine_edit(e[EN_PRESET]);
-        app_say("ENGINE", fpl_engine_name(gen.engine));
+    if (e[EN_PRESET]) {                  /* browse: the next preset loads at once */
+        char t[24];
+        slot_load((uint32_t)(((int32_t)slot + NSLOTS + accel(e[EN_PRESET]) % NSLOTS) % NSLOTS));
+        slot_text(slot, t);
+        text_cat(t, " ");
+        text_cat(t, ed_name);
+        app_say("PRESET", t);
     }
     if (e[EN_ALGO])
-        gen_lpg_edit(accel(e[EN_ALGO]));
-    switch (gen.page) {
-    case NP_SOUND:
-        for (k = 0; k < 3; k++)
-            if (e[EN_K1 + k])
-                gen_sound_edit(NS_HARMONICS + k, accel(e[EN_K1 + k]));
-        if (e[EN_K4])
-            gen_sound_edit(NS_FREQ, e[EN_K4]);
-        break;
-    case NP_SEQ:
-        if (e[EN_K1])
-            gen_seq_edit(NG_ROOT, e[EN_K1]);
-        if (e[EN_K2])
-            gen_seq_edit(NG_SCALE, e[EN_K2]);
-        if (e[EN_K3])
-            gen_seq_edit(NG_DENSITY, e[EN_K3]);
-        if (e[EN_K4])
-            gen_seq_edit(NG_LENGTH, e[EN_K4]);
-        break;
-    case NP_GROOVE:
-        if (e[EN_K1])
-            gen_groove_edit(NQ_SPEED, e[EN_K1]);
-        if (e[EN_K2])
-            gen_groove_edit(NQ_TRIPLET, e[EN_K2]);
-        if (e[EN_K3])
-            gen_groove_edit(NQ_CHANCE, accel(e[EN_K3]));
-        if (e[EN_K4])
-            gen_seq_edit(NG_SLIDE, accel(e[EN_K4]));
-        break;
-    case NP_REVERB:
-        for (k = 0; k < 4; k++)
-            if (e[EN_K1 + k])
-                gen_groove_edit(NQ_REV_MIX + k, accel(e[EN_K1 + k]));
-        break;
-    case NP_DELAY:
-        if (e[EN_K1])
-            gen_groove_edit(NQ_DEL_MIX, accel(e[EN_K1]));
-        if (e[EN_K2])
-            gen_groove_edit(NQ_DEL_TIME, e[EN_K2]);
-        if (e[EN_K3])
-            gen_groove_edit(NQ_DEL_FB, accel(e[EN_K3]));
-        break;
-    default:
-        if (e[EN_K1]) {
-            gen_midi_set(e[EN_K1] > 0);
-            app_say("MIDI OUT", gen.midi_out ? "ON" : "OFF");
-        }
-        if (e[EN_K2])
-            gen_mod_edit(NM_SPEED, accel(e[EN_K2]));
-        if (e[EN_K3])
-            gen_mod_edit(NM_DEPTH, accel(e[EN_K3]));
-        break;
+        param_turn(PR_ENGINE, e[EN_ALGO]);
+    if (e[EN_SELECT]) {
+        char t[12];
+        tempo = (uint16_t)clamp(tempo + accel(e[EN_SELECT]), 30, 300);
+        int_text(tempo, t);
+        app_say("TEMPO", t);
     }
-    /* the keys: the key pressed becomes the root (key 0 is F3) */
-    if (down && gen.page != NP_MENU)
-        for (k = 0; k < NKEYS; k++)
-            if (down >> k & 1u) {
-                gen_transpose(k);
-                t[0] = 0;
-                text_cat(t, gen_note_name(gen.root));
-                text_cat(t, " ");
-                text_cat(t, gen_scale_name(gen.scale));
-                app_say("ROOT", t);
-                break;
-            }
-    ui.btn = btn;
-    ui.keys = keys;
+    for (k = 0; k < 4u; k++)
+        if (e[EN_K1 + k]) {
+            int p = knob_param(k);
+            if (p >= 0)
+                param_turn(p, e[EN_K1 + k]);
+        }
 }
 
 void app_input_only(void) { input(); }
 
 static void leds(void)
 {
-    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
-    uint32_t b = 1u << B_SEQ, k = 0, i, len = gen.length ? gen.length : 16u;
+    static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_EDIT, B_EDIT, B_ENV, B_ENV, B_FX, B_FX, B_GLO, B_GLO, B_SAVE};
+    uint32_t b = 1u << PAGE_BTN[ui.page];
     if (running)
         b |= 1u << B_PLAY;
-    if (gen.mod_on)
-        b |= 1u << B_LFO;
-    if (gen.evolve)
-        b |= 1u << B_ARP;
-    if (gen.flash)
-        b |= 1u << B_FX;
     if (ui.dirty)
         b |= 1u << B_SAVE;
-    if (gen.page != NP_MENU) {           /* the white keys: the steps with notes, the playhead toggled */
-        for (i = 0; i < len && i < 16u; i++)
-            if (gen.on[i])
-                k |= 1u << WK[i];
-        if (running && fpl_seq_step >= 0)
-            k ^= 1u << WK[(uint32_t)fpl_seq_step % len];
-    }
     plat_glow(1);
-    plat_leds(b | ui.btn, k | ui.keys);
+    plat_leds(b | ui.btn, ui.keys);
 }
 
-/* ------------------------------------------------------------ the screen --- */
+/* ---------------------------------------------------------- the screen --- */
 /* three bands: the header (0..31), the page (34..189), the knobs and the footer (190..239) */
 #define MID_Y 34
 #define MID_H 156
@@ -665,7 +1044,7 @@ static void leds(void)
 static void scope_take(void)             /* the voice's last 240 points, auto-scaled: always the shape */
 {
     uint32_t i, now = plat_ms();
-    float peak = 0.0f;
+    float peak = 0.0f, g;
     if (!fpl_scope_ready || now - ui.scope_ms < 50u)
         return;
     ui.scope_ms = now;
@@ -676,12 +1055,10 @@ static void scope_take(void)             /* the voice's last 240 points, auto-sc
         if (v > peak)
             peak = v;
     }
-    {
-        float g = peak > 0.002f ? 0.95f / peak : 0.0f;
-        for (i = 0; i < 224u; i++) {
-            int y = (int)(fpl_scope[i * 240u / 224u] * g * 32.0f);
-            ui.scope[i] = (int8_t)(y > 33 ? 33 : y < -33 ? -33 : y);
-        }
+    g = peak > 0.002f ? 0.95f / peak : 0.0f;
+    for (i = 0; i < 224u; i++) {
+        int y = (int)(fpl_scope[i * 240u / 224u] * g * 40.0f);
+        ui.scope[i] = (int8_t)(y > 41 ? 41 : y < -41 ? -41 : y);
     }
     ui.scope_rev++;
     fpl_scope_ready = 0;
@@ -689,286 +1066,229 @@ static void scope_take(void)             /* the voice's last 240 points, auto-sc
 
 static void header(void)
 {
-    char t[12];
+    char t[24];
     uint32_t i, bpm = tempo_now();
     int32_t x;
     cv_begin(240, 32, C_BLACK);
-    cv_text(8, 1, &FONT_M, "DEVIANT", C_WHITE);
-    for (i = 0; i < GEN_PAGES; i++)
-        cv_rect(118 + (int32_t)i * 7, 9, 5, 5, i == gen.page ? D_YELLOW : D_DIM);
-    if (gen.mod_on)
-        cv_text(118, 17, &FONT_XS, "LFO", D_RED);
-    if (gen.evolve)
-        cv_text(140, 17, &FONT_XS, "EVO", D_YELLOW);
-    /* the transport: a red triangle playing, a grey square stopped */
-    if (running)
-        for (i = 0; i < 11u; i++) {
-            uint32_t w = i <= 5u ? i + 1u : 11u - i;
-            cv_rect(164, 5 + (int32_t)i, (int32_t)(w * 2u > 10u ? 10u : w * 2u), 1, D_RED);
-        }
-    else
-        cv_rect(165, 6, 9, 9, D_DIM);
-    if (ext_on && !bpm)
-        text_cpy(t, "EXT");
-    else
-        int_text((int32_t)bpm, t);
-    x = 236 - text_w(&FONT_B, t);
-    cv_text(x, 2, &FONT_B, t, gen.flash ? D_ORANGE : ext_on ? C_WHITE : D_YELLOW);
-    cv_text(236 - text_w(&FONT_XS, ext_on ? "EXT BPM" : "BPM"), 18, &FONT_XS, ext_on ? "EXT BPM" : "BPM", D_GRAY);
+    slot_text(slot, t);
+    x = cv_text(6, 1, &FONT_B, t, D_YELLOW);
+    x = cv_text(x + 6, 1, &FONT_B, ed_name, C_WHITE);
+    if (ui.dirty)
+        cv_text(x + 2, 1, &FONT_B, "*", D_ORANGE);
+    cv_text(6, 19, &FONT_XS, PAGE[ui.page].name, D_GRAY);
+    for (i = 0; i < NPAGES - 1u; i++)
+        cv_rect(86 + (int32_t)i * 7, 22, 5, 5, i == ui.page ? D_YELLOW : D_DIM);
+    int_text((int32_t)bpm, t);
+    text_cat(t, ext_on ? " EXT" : " BPM");
+    cv_text(236 - text_w(&FONT_XS, t), 19, &FONT_XS, t, running ? D_RED : ext_on ? C_WHITE : D_GRAY);
     cv_rect(0, 31, 240, 1, D_CELL);
     cv_blit(0, 0);
 }
 
-/* the melody as a piano roll: yellow notes, red accents, orange slide wires, the playhead under them in white */
-static void roll(int32_t y0, int32_t h)
+static void bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t v, int32_t lo, int32_t hi, uint16_t c)
 {
-    uint32_t len = gen.length ? gen.length : 16u, i, lo = 127, hi = 0, span, play;
-    int32_t inner = h - 8;
-    for (i = 0; i < len; i++)
-        if (gen.on[i]) {
-            if (gen.note[i] < lo)
-                lo = gen.note[i];
-            if (gen.note[i] > hi)
-                hi = gen.note[i];
-        }
-    if (lo > hi)
-        lo = hi = 60;
-    if (hi - lo < 12u) {
-        uint32_t pad = (12u - (hi - lo)) / 2u;
-        lo = lo > pad ? lo - pad : 0;
-        hi = lo + 12u;
-    }
-    span = hi - lo;
-    for (i = 0; i < 16u; i++) {
-        int32_t x = 8 + (int32_t)i * 14;
-        cv_rect(x, y0, 12, h, i < len ? D_LANE : C_BLACK);
-        if (!(i & 3u))
-            cv_rect(x - 1, y0, 1, h, D_CELL);
-    }
-    for (i = 0; i < len; i++) {
-        int32_t x = 8 + (int32_t)i * 14, y;
-        if (!gen.on[i])
-            continue;
-        y = y0 + inner - (int32_t)((gen.note[i] - lo) * (uint32_t)inner / span);
-        cv_rect(x, y, 12, 7, gen.acc[i] ? D_RED : D_YELLOW);
-        if (gen.sld[i] && i + 1u < len) {
-            int32_t ny = y0 + inner - (int32_t)((gen.note[i + 1] - lo) * (uint32_t)inner / span);
-            cv_rect(x + 12, y + 3, 2, 1, D_ORANGE);
-            if (ny != y)
-                cv_rect(x + 13, (ny < y ? ny : y) + 3, 1, (ny > y ? ny - y : y - ny) + 1, D_ORANGE);
-        }
-    }
-    play = running && fpl_seq_step >= 0 ? (uint32_t)fpl_seq_step % len : 255u;
-    for (i = 0; i < 16u; i++) {
-        int32_t x = 8 + (int32_t)i * 14;
-        cv_rect(x, y0 + h + 4, 12, 5, i >= len ? C_BLACK : gen.on[i] ? (gen.acc[i] ? D_RED : D_ORANGE) : D_CELL);
-        cv_rect(x, y0 + h + 10, 12, 2, i == play ? C_WHITE : C_BLACK);
-    }
-}
-
-static void bar(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t v, uint32_t max, uint16_t c)
-{
-    int32_t f = max ? (int32_t)(v * (uint32_t)w / max) : 0;
-    if (f > w)
-        f = w;
+    int32_t f = hi > lo ? (v - lo) * w / (hi - lo) : 0;
+    f = f < 0 ? 0 : f > w ? w : f;
     cv_rect(x, y, f, h, c);
     cv_rect(x + f, y, w - f, h, D_CELL);
 }
 
-static void page_sound(void)
-{
-    char t[24];
-    uint32_t x;
-    int32_t prev, lpg = gen.lpg, attack, decay;
-    int_text(gen.engine + 1, t);
-    text_cat(t, "/16");
-    cv_text(8, 0, &FONT_XS, t, D_GRAY);
-    cv_text(8, 12, &FONT_L, fpl_engine_name(gen.engine), D_YELLOW);
-    /* the oscilloscope */
-    cv_rect(8, 77, 224, 1, D_CELL);
-    prev = ui.scope[0];
-    for (x = 0; x < 224u; x++) {
-        int32_t y = ui.scope[x], a = prev < y ? prev : y, b = prev < y ? y : prev;
-        cv_rect(8 + (int32_t)x, 77 - b, 1, b - a + 1, C_WHITE);
-        prev = y;
-    }
-    /* the low pass gate's shape: the attack ramp in red, the decay in orange */
-    attack = lpg < 0 ? 4 - lpg : 2;
-    decay = lpg >= 0 ? 10 + lpg * 90 / 50 : 30 - lpg * 20 / 50;
-    cv_rect(8, 152, 112, 1, D_DIM);
-    for (x = 0; x < 112u; x++) {
-        int32_t lv, d = (int32_t)x - attack;
-        if ((int32_t)x < attack)
-            lv = 30 * (int32_t)x / attack;
-        else
-            lv = d >= decay * 3 ? 0 : 30 * (decay * 3 - d) * (decay * 3 - d) / (decay * decay * 9);
-        if (lv)
-            cv_rect(8 + (int32_t)x, 152 - lv, 1, lv, (int32_t)x < attack ? D_RED : D_ORANGE);
-    }
-    cv_text(130, 118, &FONT_XS, "LPG", C_WHITE);
-    t[0] = 0;
-    if (lpg > 2) {
-        text_cpy(t, "DECAY +");
-        int_text(lpg, t + text_len(t));
-    } else if (lpg < -2) {
-        text_cpy(t, "ATTACK +");
-        int_text(-lpg, t + text_len(t));
-    } else {
-        text_cpy(t, "PLUCK");
-    }
-    cv_text(130, 131, &FONT_XS, t, D_YELLOW);
-    {
-        uint32_t lv = (uint32_t)(fpl_env_view * 100.0f);
-        bar(130, 147, 100, 5, lv > 100u ? 100u : lv, 100, D_RED);
-    }
-}
-
-static void page_seq(void)
-{
-    char t[40];
-    uint32_t i, len = gen.length ? gen.length : 16u, notes = 0;
-    for (i = 0; i < len; i++)
-        notes += gen.on[i];
-    text_cpy(t, gen_note_name(gen.root));
-    text_cat(t, " ");
-    text_cat(t, gen_scale_name(gen.scale));
-    text_cat(t, "  OCT ");
-    int_text(gen.octave, t + text_len(t));
-    text_cat(t, "  ");
-    int_text((int32_t)notes, t + text_len(t));
-    text_cat(t, " NOTES");
-    cv_text(8, 2, &FONT_XS, t, C_WHITE);
-    roll(18, 122);
-}
-
-static void page_groove(void)
+static void page_home(void)
 {
     char t[16];
-    cv_text(8, 4, &FONT_XS, "SPEED", D_GRAY);
-    cv_text(8, 16, &FONT_L, SPEED_NAME[gen.speed % 5u], D_YELLOW);
-    cv_rect(84, 16, 26, 26, gen.triplet ? D_RED : D_CELL);
-    cv_text(91, 21, &FONT_B, "3", C_WHITE);
-    cv_text(116, 24, &FONT_XS, gen.triplet ? "TRIPLET" : "STRAIGHT", gen.triplet ? D_RED : D_DIM);
-    text_cpy(t, "CHANCE ");
-    int_text(gen.chance, t + text_len(t));
-    text_cat(t, "%");
-    cv_text(170, 4, &FONT_XS, t, C_WHITE);
-    bar(170, 18, 62, 6, gen.chance, 100, D_YELLOW);
-    roll(50, 90);
-}
-
-static void page_reverb(void)
-{
-    uint32_t x, start = 2u + gen.rev_size / 8u, freeze = gen.rev_decay >= 99u;
-    float level = 0.15f + 0.85f * (float)gen.rev_mix * 0.01f, decay_px = 6.0f * (float)(1u << (gen.rev_decay / 15u));
-    float k = 1.0f - 1.0f / (decay_px + 1.0f);
-    cv_text(8, 2, &FONT_B, "REVERB", D_RED);
-    cv_text(80, 6, &FONT_XS, "BLACK HOLE", D_GRAY);
-    if (freeze)
-        cv_text(182, 6, &FONT_XS, "FREEZE", D_RED);
-    /* the tail: the pre-delay from SIZE, the length from DECAY, the height from MIX */
-    cv_rect(8, 26, 224, 126, D_LANE);
-    for (x = start; x < 224u; x += 3u) {
-        int32_t h = (int32_t)(level * 118.0f);
-        uint16_t c = x < 40u ? D_RED : x < 120u ? D_ORANGE : D_YELLOW;
-        if (h < 1)
-            break;
-        if (gen.rev_tone < 35u && x > 40u)
-            c = D_RED;
-        cv_rect(8 + (int32_t)x, 150 - h, 2, h, c);
-        if (!freeze)
-            level *= k * k * k;
+    uint32_t i;
+    int32_t prev = 0;
+    cv_text(8, 2, &FONT_M, fpl_engine_name((unsigned)val[PR_ENGINE]), D_ORANGE);
+    for (i = 0; i < 224u; i++) {         /* the scope */
+        int32_t y = 92 - ui.scope[i], a = i ? prev : y, lo = a < y ? a : y, hi = a < y ? y : a;
+        cv_rect(8 + (int32_t)i, lo, 1, hi - lo + 1, D_YELLOW);
+        prev = y;
     }
+    cv_rect(8, 92, 224, 1, D_CELL);
+    bar(8, 142, 160, 6, (int32_t)(fpl_env_view * 100.0f), 0, 100, D_ORANGE);   /* the amp envelope */
+    if (nheld) {
+        note_text((int)(fpl_note_view + 0.5f), t);
+        cv_text(232 - text_w(&FONT_B, t), 132, &FONT_B, t, C_WHITE);
+    }
+    text_cpy(t, "OCT ");
+    signed_text(octave, t + 4);
+    cv_text(232 - text_w(&FONT_XS, t), 6, &FONT_XS, t, D_GRAY);
 }
 
-static void page_delay(void)
+static void page_env(int a, int d, int s, int r, int lpg)   /* the envelope's shape */
 {
-    static const uint8_t SPACING[6] = {12, 16, 22, 32, 42, 84};
-    float level = 0.25f + 0.75f * (float)gen.del_mix * 0.01f, fb = (float)gen.del_fb * 0.01f;
-    uint32_t step = SPACING[gen.del_div % 6u], x, n = 0;
-    cv_text(8, 2, &FONT_B, "DELAY", D_ORANGE);
-    cv_text(66, 6, &FONT_XS, "PING-PONG, BPM SYNC", D_GRAY);
-    cv_rect(8, 26, 224, 126, D_LANE);
-    cv_rect(8, 89, 224, 1, D_CELL);
-    cv_rect(10, 30, 4, 58, C_WHITE);                          /* the dry note */
-    for (x = 10u + step; x < 228u && level > 0.03f; x += step, n++) {
-        int32_t h = (int32_t)(level * 58.0f);
-        if (n & 1u)
-            cv_rect((int32_t)x, 90, 4, h, D_YELLOW);         /* right */
+    int32_t x0 = 8, y0 = 120, h = 100, w_a = 4 + val[a] * 50 / 127, w_d = 4 + val[d] * 50 / 127, w_s = 40,
+            w_r = 4 + val[r] * 50 / 127, ys = y0 - val[s] * h / 127, x, i;
+    uint16_t c = lpg ? D_ORANGE : D_YELLOW;
+    for (i = 0; i < w_a; i++)
+        cv_rect(x0 + i, y0 - i * h / w_a, 1, i * h / w_a + 1, c);
+    x = x0 + w_a;
+    for (i = 0; i < w_d; i++) {
+        int32_t y = y0 - h + (ys - (y0 - h)) * i / w_d;
+        cv_rect(x + i, y, 1, y0 - y + 1, c);
+    }
+    x += w_d;
+    cv_rect(x, ys, w_s, y0 - ys + 1, c);
+    x += w_s;
+    for (i = 0; i < w_r; i++) {
+        int32_t y = ys + (y0 - ys) * i / w_r;
+        cv_rect(x + i, y, 1, y0 - y + 1, c);
+    }
+    cv_rect(x0, y0 + 1, 224, 1, D_DIM);
+    if (lpg)
+        cv_text(8, 132, &FONT_XS, "LPG: TONE AND LEVEL CLOSE TOGETHER", D_GRAY);
+}
+
+static void page_filter(void)            /* an idea of the response: the type, cutoff and peak */
+{
+    int32_t i, xc = 8 + val[PR_CUTOFF] * 220 / 127, peak = val[PR_RES] * 50 / 127, t = val[PR_FTYPE];
+    for (i = 0; i < 224; i++) {
+        int32_t x = 8 + i, d = x - xc, ad = d < 0 ? -d : d, y;
+        if (t == FPL_LP)
+            y = d <= 0 ? 0 : d * 2;
+        else if (t == FPL_HP)
+            y = d >= 0 ? 0 : -d * 2;
         else
-            cv_rect((int32_t)x, 89 - h, 4, h, D_ORANGE);     /* left */
-        level *= fb;
+            y = ad * 2;
+        if (ad < 14)
+            y -= peak * (14 - ad) / 14;
+        y += 70;
+        if (y < 10)
+            y = 10;
+        if (y < 130)
+            cv_rect(x, y, 1, 130 - y, D_YELLOW);
     }
-    cv_text(220, 28, &FONT_XS, "L", D_ORANGE);
-    cv_text(220, 136, &FONT_XS, "R", D_YELLOW);
+    cv_rect(xc, 4, 1, 126, D_ORANGE);
+    cv_text(8, 136, &FONT_XS, "SEL HELD: ENV AMOUNT, VELOCITY", D_DIM);
 }
 
-static void page_menu(void)
+static void page_list(void)              /* the page's parameters, both rows */
 {
-    cv_text(8, 6, &FONT_XS, "MIDI OUT", C_WHITE);
-    cv_text(100, 6, &FONT_XS, gen.midi_out ? "ON - CH 1 + CLOCK" : "OFF", gen.midi_out ? D_YELLOW : D_GRAY);
-    cv_text(8, 24, &FONT_XS, "LFO SPEED", C_WHITE);
-    bar(100, 27, 130, 5, gen.mod_speed, 100, gen.mod_on ? D_RED : D_ORANGE);
-    cv_text(8, 40, &FONT_XS, "LFO DEPTH", C_WHITE);
-    bar(100, 43, 130, 5, gen.mod_depth, 100, gen.mod_on ? D_RED : D_ORANGE);
-    cv_text(8, 60, &FONT_XS, gen.mod_on ? "LFO: RANDOM LFO IS ON" : "LFO: RANDOM LFO IS OFF", gen.mod_on ? D_RED : D_DIM);
-    cv_text(8, 74, &FONT_XS, gen.evolve ? "ARP: EVOLVE EVERY 8 BARS" : "ARP: EVOLVE OFF", gen.evolve ? D_YELLOW : D_DIM);
-    cv_text(8, 88, &FONT_XS, "SAVE: KEEP THIS MELODY AND SOUND", ui.dirty ? D_ORANGE : D_DIM);
-    cv_text(8, 116, &FONT_B, "DEVIANT " APP_VERSION, D_YELLOW);
-    cv_text(8, 136, &FONT_XS, DEVIANT_CREDIT, C_WHITE);
+    const page_t *pg = &PAGE[ui.page];
+    uint32_t i, shift_row = 0;
+    int32_t y = 4;
+    for (i = 0; i < 8u; i++) {
+        int p = i < 4u ? pg->k[i] : pg->s[i - 4u];
+        char t[16];
+        if (p < 0)
+            continue;
+        if (i >= 4u)
+            shift_row = 1;
+        param_text(p, t);
+        cv_text(8, y, &FONT_XS, PARAM[p].label, i < 4u ? C_WHITE : D_GRAY);
+        cv_text(84, y, &FONT_XS, t, i < 4u ? D_YELLOW : D_ORANGE);
+        bar(150, y + 4, 82, 5, val[p], PARAM[p].lo, PARAM[p].hi, i < 4u ? D_YELLOW : D_ORANGE);
+        y += 18;
+    }
+    if (ui.page == PG_GLOBAL || ui.page == PG_MIDI) {
+        char t[32], n[8];
+        text_cpy(t, "SOUND CPU ");
+        int_text(cpu_now, n);
+        text_cat(t, n);
+        text_cat(t, "%  PEAK ");
+        int_text(cpu_peak, n);
+        text_cat(t, n);
+        text_cat(t, "%");
+        cv_text(8, 100, &FONT_XS, t, cpu_peak >= 80u ? D_RED : D_GRAY);
+        cv_text(8, 136, &FONT_XS, "KEPT WHEN YOU LEAVE THESE PAGES", D_DIM);
+    }
+    else if (shift_row)
+        cv_text(8, 136, &FONT_XS, "SEL HELD: THE SECOND ROW (GREY)", D_DIM);
+}
+
+static void page_save(void)
+{
+    char t[24], n[NAME_LEN + 2];
+    uint32_t i, ended = 0;
+    cv_text(8, 4, &FONT_XS, "SAVE TO", D_GRAY);
+    slot_text(ui.target, t);
+    cv_text(8, 18, &FONT_M, t, D_YELLOW);
+    preset_get(&bank[ui.target], 0, n);
+    cv_text(80, 30, &FONT_XS, ui.target == slot ? "THIS PRESET" : n, D_GRAY);
+    for (i = 0; i < NAME_LEN; i++) {     /* the name, a cell a character */
+        int32_t x = 8 + (int32_t)i * 20;
+        char c[2] = {' ', 0};
+        if (!ed_name[i])
+            ended = 1;
+        if (!ended)
+            c[0] = ed_name[i];
+        cv_rect(x, 70, 18, 26, i == ui.cursor ? D_ORANGE : D_CELL);
+        cv_text(x + 3, 72, &FONT_B, c, i == ui.cursor ? C_BLACK : C_WHITE);
+    }
+    cv_text(8, 110, &FONT_XS, "PRESET: SLOT   K1: MOVE   K2: LETTER", D_GRAY);
+    cv_text(8, 128, &FONT_XS, "SAVE: SAVE IT   HOME: CANCEL", D_YELLOW);
 }
 
 static uint32_t mid_sig(void)
 {
-    uint32_t h = 2166136261u ^ gen.page;
-    h = sig_mix(h, &gen, sizeof gen);
-    if (gen.page == NP_SOUND) {
-        uint32_t lv = (uint32_t)(fpl_env_view * 25.0f);
+    int16_t v[NPARAM];
+    uint32_t h = 2166136261u ^ ui.page, i;
+    for (i = 0; i < NPARAM; i++)
+        v[i] = val[i];
+    h = sig_mix(h, v, sizeof v);
+    if (ui.page == PG_GLOBAL || ui.page == PG_MIDI) {
+        uint8_t c[2] = {cpu_now, cpu_peak};
+        h = sig_mix(h, c, 2);
+    }
+    if (ui.page == PG_HOME) {
+        int32_t lv = (int32_t)(fpl_env_view * 100.0f), n = nheld ? (int32_t)(fpl_note_view + 0.5f) : -1;
         h = sig_mix(h, &ui.scope_rev, sizeof ui.scope_rev);
         h = sig_mix(h, &lv, sizeof lv);
-    } else if (gen.page == NP_SEQ || gen.page == NP_GROOVE) {
-        int32_t s = running ? fpl_seq_step : -1;
-        h = sig_mix(h, &s, sizeof s);
+        h = sig_mix(h, &n, sizeof n);
+        h = sig_mix(h, &octave, 1);
+    } else if (ui.page == PG_SAVE) {
+        h = sig_mix(h, ed_name, sizeof ed_name);
+        h = sig_mix(h, &ui.target, 1);
+        h = sig_mix(h, &ui.cursor, 1);
     }
-    h = sig_mix(h, &ui.dirty, 1);
     return h;
 }
 
 static void middle(void)
 {
     cv_begin(240, MID_H, C_BLACK);
-    switch (gen.page) {
-    case NP_SOUND: page_sound(); break;
-    case NP_SEQ: page_seq(); break;
-    case NP_GROOVE: page_groove(); break;
-    case NP_REVERB: page_reverb(); break;
-    case NP_DELAY: page_delay(); break;
-    default: page_menu(); break;
+    switch (ui.page) {
+    case PG_HOME: page_home(); break;
+    case PG_AMP: page_env(PR_AA, PR_AD, PR_AS, PR_AR, val[PR_AMODE] == FPL_AMP_LPG); break;
+    case PG_MOD: page_env(PR_MA, PR_MD, PR_MS, PR_MR, 0); break;
+    case PG_FILTER: page_filter(); break;
+    case PG_SAVE: page_save(); break;
+    default: page_list(); break;
     }
     cv_blit(0, MID_Y);
 }
 
-static const char *const HINT[GEN_PAGES] = {"PRESET ENGINE  ALGO LPG", "FX NEW  KEYS ROOT", "K1 SPEED  K2 TRIPLET",
-                                            "DECAY 100 = FREEZE", "TIME FOLLOWS THE BPM", "SEQ: NEXT PAGE"};
-
 static void lower(int msg)
 {
-    char lab[4][12], val[4][12];
-    uint16_t col[4];
-    uint32_t i;
-    knob_texts(lab, val, col);
+    uint32_t k;
     cv_begin(240, 50, C_BLACK);
-    for (i = 0; i < 4u; i++) {
-        int32_t x = (int32_t)i * 60;
-        cv_rect(x + 2, 2, 56, 2, col[i]);
-        cv_text(x + 4, 6, &FONT_XS, lab[i], D_GRAY);
-        cv_text(x + 4, 19, &FONT_B, val[i], col[i]);
+    for (k = 0; k < 4u; k++) {
+        int32_t x = (int32_t)k * 60;
+        int p = knob_param(k);
+        uint16_t c = ui.shift ? D_ORANGE : D_YELLOW;
+        char t[16];
+        if (ui.page == PG_SAVE) {
+            static const char *const L[4] = {"CURSOR", "LETTER", "", ""};
+            if (L[k][0]) {
+                cv_rect(x + 2, 2, 56, 2, D_YELLOW);
+                cv_text(x + 4, 6, &FONT_XS, L[k], D_GRAY);
+            }
+            continue;
+        }
+        if (p < 0) {
+            cv_rect(x + 2, 2, 56, 2, D_CELL);
+            continue;
+        }
+        param_text(p, t);
+        cv_rect(x + 2, 2, 56, 2, c);
+        cv_text(x + 4, 6, &FONT_XS, PARAM[p].label, D_GRAY);
+        cv_text(x + 4, 19, text_w(&FONT_B, t) > 54 ? &FONT_XS : &FONT_B, t, c);
     }
     if (msg) {
         int32_t x = cv_text(6, 38, &FONT_XS, ui.msg[0], D_YELLOW);
         cv_text(x + 6, 38, &FONT_XS, ui.msg[1], C_WHITE);
     } else {
-        cv_text(6, 38, &FONT_XS, HINT[gen.page % GEN_PAGES], D_DIM);
+        cv_text(6, 38, &FONT_XS, ui.shift ? "SEL: SECOND ROW" : "PRESET BROWSE  ALGO ENGINE", D_DIM);
         cv_text(236 - text_w(&FONT_XS, "DEVIANT"), 38, &FONT_XS, "DEVIANT", D_GRAY);
     }
     cv_blit(0, LOW_Y);
@@ -976,15 +1296,18 @@ static void lower(int msg)
 
 static void draw(void)
 {
-    uint32_t now = plat_ms(), s[3], bpm = tempo_now();
+    uint32_t now = plat_ms(), s[3], bpm = tempo_now(), i;
     int msg = ui.msg_until && now < ui.msg_until;
-    if (gen.page == NP_SOUND)
+    int16_t v[NPARAM];
+    for (i = 0; i < NPARAM; i++)
+        v[i] = val[i];
+    if (ui.page == PG_HOME)
         scope_take();
-    s[0] = sig_mix(2166136261u, &bpm, sizeof bpm) ^ (gen.page | (uint32_t)gen.mod_on << 4 | (uint32_t)gen.evolve << 5 |
-                                                     (uint32_t)gen.flash << 6 | (uint32_t)running << 7 |
-                                                     (uint32_t)ext_on << 8);
+    s[0] = sig_mix(sig_mix(2166136261u, &bpm, sizeof bpm), ed_name, sizeof ed_name) ^
+           (ui.page | (uint32_t)running << 4 | (uint32_t)ext_on << 5 | (uint32_t)ui.dirty << 6 | (uint32_t)slot << 8);
     s[1] = mid_sig();
-    s[2] = sig_mix(sig_mix(2166136261u ^ (uint32_t)msg, &gen, sizeof gen), ui.msg, msg ? sizeof ui.msg : 0);
+    s[2] = sig_mix(sig_mix(2166136261u ^ (uint32_t)msg ^ (uint32_t)ui.shift << 1 ^ (uint32_t)ui.page << 2, v, sizeof v),
+                   ui.msg, msg ? sizeof ui.msg : 0);
     if (ui.redraw || s[0] != ui.sig[0])
         header();
     if (ui.redraw || s[1] != ui.sig[1])
@@ -1000,6 +1323,7 @@ static void draw(void)
 void app_ui_init(void)
 {
     lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.last_key = -1;
     ui.redraw = 1;
 }
 
@@ -1007,10 +1331,16 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
     input();
-    gen.playing = running;
-    fpl_fx.tempo = tempo_now() ? tempo_now() : tempo;
-    gen_poll(now);
-    ui.dirty = (uint8_t)settings_dirty();
+    if (pc_pending) {                    /* a program change in */
+        char t[24];
+        slot_load(pc_pending - 1u);
+        pc_pending = 0;
+        slot_text(slot, t);
+        text_cat(t, " ");
+        text_cat(t, ed_name);
+        app_say("PRESET", t);
+    }
+    ui.dirty = (uint8_t)edits_differ();
     if (ui.msg_until && now >= ui.msg_until) {
         ui.msg_until = 0;
         ui.redraw = 1;
@@ -1023,48 +1353,42 @@ void app_frame(void)
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
-    uint32_t i, n = 0;
+    uint32_t i;
+    for (i = 0; i < NPARAM; i++)
+        if (!strcmp(what, PARAM[i].id)) {
+            *got = val[i];
+            return 1;
+        }
     if (!strcmp(what, "page"))
-        *got = gen.page;
-    else if (!strcmp(what, "engine"))
-        *got = gen.engine;
-    else if (!strcmp(what, "root"))
-        *got = gen.root;
+        *got = ui.page;
+    else if (!strcmp(what, "slot"))
+        *got = slot + 1;
+    else if (!strcmp(what, "dirty"))
+        *got = ui.dirty;
     else if (!strcmp(what, "octave"))
-        *got = gen.octave;
+        *got = octave;
     else if (!strcmp(what, "tempo"))
         *got = (int)tempo_now();
     else if (!strcmp(what, "running"))
         *got = running;
     else if (!strcmp(what, "ext"))
         *got = ext_on;
-    else if (!strcmp(what, "step"))
-        *got = fpl_seq_step;
-    else if (!strcmp(what, "bars"))
-        *got = (int)fpl_seq_bars;
-    else if (!strcmp(what, "notes")) {
-        for (i = 0; i < GEN_STEPS; i++)
-            n += gen.on[i];
-        *got = (int)n;
-    } else if (!strcmp(what, "pattern")) {   /* the melody's fingerprint: a new one differs */
-        *got = (int)(sig_mix(2166136261u, gen.note, sizeof gen.note) ^ sig_mix(7u, gen.on, sizeof gen.on));
-    } else if (!strcmp(what, "dirty"))
-        *got = ui.dirty;
-    else if (!strcmp(what, "midi"))
-        *got = gen.midi_out;
-    else if (!strcmp(what, "lfo"))
-        *got = gen.mod_on;
-    else if (!strcmp(what, "evolve"))
-        *got = gen.evolve;
-    else if (!strcmp(what, "harmonics"))
-        *got = gen.harmonics;
-    else if (!strcmp(what, "lpg"))
-        *got = gen.lpg;
-    else if (!strcmp(what, "rev_mix"))
-        *got = gen.rev_mix;
+    else if (!strcmp(what, "held"))
+        *got = nheld;
+    else if (!strcmp(what, "note"))      /* the pitch sounding, in MIDI notes (with glide and bend) */
+        *got = (int)(fpl_note_view + (fpl_note_view < 0.0f ? -0.5f : 0.5f));
+    else if (!strcmp(what, "env"))       /* the amp envelope, 0..1000 */
+        *got = (int)(fpl_env_view * 1000.0f);
+    else if (!strcmp(what, "cpu_peak"))
+        *got = cpu_peak;
+    else if (!strcmp(what, "vel"))
+        *got = last_vel;
+    else if (!strcmp(what, "pressure"))
+        *got = (int)((midi_press > key_press ? midi_press : key_press) * 127.0f + 0.5f);
+    else if (!strcmp(what, "name"))      /* the first two letters, as a number: 'S' * 256 + 'O' */
+        *got = (uint8_t)ed_name[0] << 8 | (uint8_t)ed_name[1];
     else
         return 0;
     return 1;
 }
 #endif
-

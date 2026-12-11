@@ -1,13 +1,15 @@
 # Deviant
 
-A generative Plaits voice for the **M-VAVE FM-1**: sixteen synthesis engines after Mutable Instruments Plaits,
-through a low pass gate, played by a generative melody sequencer, with a black hole reverb, a ping-pong delay and a
-random LFO. The name is a nod to Arturia's MicroFreak, another digital synth built around Plaits oscillators.
+A playable synth for the **M-VAVE FM-1**, on sixteen synthesis engines after Mutable Instruments Plaits. Shape a
+sound with a filter, two envelopes (or a low pass gate), a reverb and a delay. Keep it in one of 128 presets. Play it
+from the keys, with velocity and pressure, or from a sequencer over MIDI. The name is a nod to Arturia's MicroFreak,
+another digital synth built around Plaits oscillators.
 
-![Deviant's SOUND page](app/docs/img/screen-sound.png) ![Deviant's SEQ page](app/docs/img/screen-seq.png)
+![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's FILTER page](app/docs/img/screen-filter.png)
 
-**Status: early development.** It builds and passes its tests in the simulator. It has not been played on an
-FM-1 yet.
+**Status: v0.2 in development.** It builds and passes its tests in the simulator and in fm1-emu. It has not been
+played on an FM-1 yet. The plan, with what comes next (an LFO and modulation, then an arpeggiator and a sequencer):
+[DESIGN.md](DESIGN.md).
 
 How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 
@@ -16,18 +18,19 @@ How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 Deviant continues **FM-PLAITS** by [@narti_live](https://instagram.com/narti_live)
 ([Narti-Live/fm1-fm-plaits](https://github.com/Narti-Live/fm1-fm-plaits)), which ran on M-VAVE's FM1 Open SDK. The
 first commit here is FM-PLAITS's source as published. Deviant keeps its sound (the Plaits-derived engines, the low
-pass gate, the reverb and delay, the step sequencer) and its generator, and moves them onto
+pass gate, the reverb and delay) and moves it onto
 [fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp](https://github.com/hugelton/felucca-bsp):
-open source from top to bottom, built on Linux, with room to grow (the firmware is 124 KB of the 581 KB app slot).
-The clock, transport, MIDI, controls, saved settings and screens are new.
+open source from top to bottom, built on Linux, with room to grow (the firmware is 130 KB of the 581 KB app slot).
+The held-note voice, the filter and envelopes, the presets, MIDI, the controls and the screens are new. FM-PLAITS's
+generative melody and step sequencer are in the history (v0.1) and come back as the sequencer's GENERATE in v0.4.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `app/app.c` | the app: clock and transport, MIDI, controls, settings, screens |
-| `app/gen.c` | the generative melody (FM-PLAITS's) |
-| `app/dsp/` | the Plaits-derived voice, low pass gate, reverb, delay and step sequencer (FM-PLAITS's); `fpl_port.h` stands in for M-VAVE's SDK |
+| `app/app.c` | the app: the note stack, MIDI, presets and settings, controls, screens |
+| `app/params.c` | the parameter table (presets, pages, CC map) and the factory presets |
+| `app/dsp/` | the voice: the Plaits-derived engines and low pass gate, reverb and delay (FM-PLAITS's), with Deviant's gate, filter and envelopes; `fpl_port.h` stands in for M-VAVE's SDK |
 | `app/fm1.toml` | build settings and the package identity (`FM-1_3384`) |
 | `app/tests/`, `tests/run_tests.sh` | the simulator's test scripts and the test runner |
 | `base/` | fm1-base, a git submodule (with felucca-bsp in `base/bsp/`) |

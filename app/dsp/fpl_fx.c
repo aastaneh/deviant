@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Deviant (FM1): ping-pong delay + "black hole" reverb (after FM-PLAITS by @narti_live).
- * Same design as the Android app, sized for the FM1's SRAM: both effects run
- * at half rate (22.05 kHz) on 16-bit delay memory (~100 KiB in total), with
- * the dry voice kept at full bandwidth. Audio context: SRAM code, no libc. */
+ * Both effects run at half rate (22.05 kHz) on 16-bit delay memory in the pool (~165 KiB: the delay holds 1.48 s),
+ * with the dry voice kept at full bandwidth. Audio context, no libc. */
 #include "fpl_port.h"
 #include "fpl_audio.h"
 
@@ -10,11 +9,11 @@
 #define AI static inline __attribute__((always_inline))
 #define AH static FM1_AUDIO_CODE /* one shared SRAM copy */
 #define HALF_RATE 22050.0f
-enum { LINES = 8, LINE = 2048, DIFF = 4, DIFF_LEN = 512, DLY = 16384, N = FM1_BLOCK_FRAMES };
+enum { LINES = 8, LINE = 2048, DIFF = 4, DIFF_LEN = 512, DLY = 32768, N = FM1_BLOCK_FRAMES };
 #define STORE 8192.0f
 #define LOAD (1.0f / 8192.0f)
 
-struct fpl_fx_shared fpl_fx = {0.3f, 0.7f, 0.6f, 0.35f, 0.2f, 0.45f, 0.75f, 120U};
+struct fpl_fx_shared fpl_fx = {0.3f, 0.7f, 0.6f, 0.35f, 0.2f, 0.45f, 0.375f};
 static FPL_BIG int16_t line[LINES][LINE], diff[DIFF][DIFF_LEN], dly[2][DLY];
 static float line_lp[LINES], mod_phase[LINES], dly_lp[2];
 static unsigned line_pos, diff_pos, dly_pos, toggle;
@@ -60,8 +59,7 @@ AH float tap(const int16_t *b, unsigned mask, unsigned pos, float delay)
 AC void fpl_fx_run(const float *x, float *out_l, float *out_r)
 {
     float dmix = clampf(fpl_fx.del_mix, 0.0f, 1.0f), fb = clampf(fpl_fx.del_feedback, 0.0f, 0.95f);
-    unsigned tempo = fpl_fx.tempo >= 20U && fpl_fx.tempo <= 400U ? fpl_fx.tempo : 120U;
-    float dtime = clampf(fpl_fx.del_quarters * 60.0f / (float)tempo * HALF_RATE, 16.0f, (float)(DLY - 8));
+    float dtime = clampf(fpl_fx.del_seconds * HALF_RATE, 16.0f, (float)(DLY - 8));
     if (dly_time < 0.0f) dly_time = dtime;
     float rmix = clampf(fpl_fx.rev_mix, 0.0f, 1.0f), size = clampf(fpl_fx.rev_size, 0.0f, 1.0f);
     float decay = clampf(fpl_fx.rev_decay, 0.0f, 1.0f), tone = clampf(fpl_fx.rev_tone, 0.0f, 1.0f);

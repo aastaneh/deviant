@@ -1,26 +1,68 @@
-# Deviant's MIDI in the host simulator: clock and transport in, notes and clock out
+# Deviant's MIDI in the host simulator: notes, bend, CCs, sustain, program change, clock; the keys out
 wait 900
-# MIDI OUT on (MENU, K1 right): PLAY sends Start, clock and the melody on channel 1
-tap SEQ
-tap SEQ
-tap SEQ
-tap SEQ
-tap SEQ
+# a note in: it sounds, at its velocity
+midi USB 90 3C 64
+wait 100
+expect held 1
+expect note 60
+expect vel 100
+# pitch bend: up to the preset's range (2 semitones)
+midi USB E0 7F 7F
+wait 50
+expect note 62
+midi USB E0 00 40
+wait 50
+expect note 60
+# a note on at velocity 0 is a note off
+midi USB 90 3C 00
+wait 50
+expect held 0
+# the sustain pedal keeps a note let go, until it lifts
+midi USB B0 40 7F
+midi USB 90 3E 50
+midi USB 80 3E 00
+wait 50
+expect held 1
+midi USB B0 40 00
+wait 50
+expect held 0
+# CCs set the preset's values: 74 cutoff, 19 the engine, 71 resonance
+midi USB B0 4A 00
+midi USB B0 13 7F
+midi USB B0 47 40
+wait 50
+expect cutoff 0
+expect engine 15
+expect res 64
+expect dirty 1
+# channel pressure
+midi USB D0 50 00
 wait 30
-expect page 5
-turn K1 1
-wait 30
-expect midi 1
+expect pressure 80
+midi USB D0 00 00
+# a program change loads a preset
+midi USB C0 03 00
+wait 50
+expect slot 4
+expect dirty 0
+# the keys go out on channel 1 (GLOBAL MIDI CH OMNI), with their velocity
+out
+key 7 down 100
+wait 100
+key 7 up
+wait 50
+expect_out USB 80 3C 00
+# PLAY runs the clock: Start out (MIDI OUT on by default), then Stop
 out
 tap PLAY
-wait 1000
+wait 200
+expect running 1
 expect_out USB FA 00 00
-expect_out USB 90 39 78
 tap PLAY
 wait 100
 expect_out USB FC 00 00
 expect running 0
-# MIDI Start and clock in: the sender's clock runs the sequencer, its tempo shown (24 a quarter, 25 ms apart: 100 BPM; each "midi" line takes 2 ms)
+# MIDI clock in: the sender's tempo (24 a quarter, 25 ms apart: 100 BPM; each "midi" line takes 2 ms)
 midi USB FA 00 00
 wait 5
 expect running 1
@@ -53,12 +95,31 @@ wait 23
 expect ext 1
 expect tempo >95
 expect tempo <105
-expect step >0
 shot ext.png
-# Stop: the transport stops; the clock gone, the internal tempo again
 midi USB FC 00 00
 wait 30
 expect running 0
 wait 700
 expect ext 0
 expect tempo 120
+# GLOBAL MIDI CH 2: a note on channel 1 is not for us, on channel 2 it is
+tap GLO
+wait 50
+turn K1 2
+wait 30
+expect ch 2
+midi USB 90 40 64
+wait 50
+expect held 0
+midi USB 91 40 64
+wait 50
+expect held 1
+midi USB 81 40 00
+wait 50
+expect held 0
+# the global settings keep (saved when their pages close)
+tap HOME
+wait 100
+reboot
+wait 900
+expect ch 2

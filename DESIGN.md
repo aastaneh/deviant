@@ -98,17 +98,19 @@ HOME shows the preset's number and name, the engine, the scope and the four valu
 
 ## Presets
 
-- A preset is one record of about 64 bytes: a name (12 characters), the engine and its three values, pitch, filter,
-  both envelopes, voice mode, velocity amounts, the effects, and from v0.3 the LFO and the mod matrix. Values are
-  0–127, so each maps onto a CC without rounding. A version byte lets later builds read older presets.
-- 128 slots (about 8 KB) in flash. The store layout (which of fm1-base's objects or its data area holds them) is
-  settled while building v0.2.
-- About 32 factory presets, designed by ear across the engines. A blank slot loads an INIT sound.
+- A preset is one record of 60 bytes: a name (11 characters), a count, and up to 48 values, one byte each (value
+  minus its lowest), in the order of `app/params.c`. The count says how many values a build saved: a later build
+  reads an older preset and gives the values it added their defaults. So parameters are only ever added, at the end.
+  v0.2 uses 33 of the 48.
+- 128 slots in two fm1-base store objects (`OBJ_BANK0`, `OBJ_BANK1`, 64 presets, 3840 bytes: the store's most per
+  object), at 0xD8000 and 0xDA000. Saving a preset writes its bank whole, torn-write safe (A/B sectors).
+- Factory presets live in the code (`params.c`) until a bank is first saved. v0.2 has 17, at least one for each engine;
+  the aim is about 32, designed by ear. A blank slot loads INIT.
 - The global settings (MIDI channel, pressure destination, tune …) are a separate record, kept apart from the presets.
 
 ## Roadmap
 
-1. **v0.2, playable.** Gated mono voice with glide and legato; filter; amp and mod ADSR (LPG mode kept); keys with
+1. **v0.2, playable** (built; tested in the simulator and fm1-emu, not yet on an FM-1). Gated mono voice with glide and legato; filter; amp and mod ADSR (LPG mode kept); keys with
    velocity and pressure; MIDI notes, bend, aftertouch, sustain, program change, the CC map; 128 preset slots with
    SAVE and browsing; the HOME, OSCILLATOR, FILTER, AMP ENV, MOD ENV, REVERB, DELAY, GLOBAL and MIDI pages. The
    generator and its pages leave the default build.
@@ -120,7 +122,7 @@ HOME shows the preset's number and name, the engine, the scope and the four valu
 
 ## To find out
 
-- **CPU on an FM-1.** In fm1-emu, one voice with reverb and delay spends about a fifth of the CPU in the audio
-  interrupt (a rough figure). The filter and envelopes add little. Paraphony needs measuring per engine on hardware.
-- **The store.** How fm1-base's store and data area best hold 128 presets: size, wear, atomic writes.
+- **CPU on an FM-1.** In fm1-emu (240 MHz), v0.2's render with reverb and delay takes 17 % of its time on VA and
+  27 % at worst (ADDITIVE; MODAL 24 %, SWARM 22 %). GLOBAL shows the meter (SOUND CPU, from `plat_ticks24`), so the
+  real figure comes with the first FM-1. Paraphony is decided on that.
 - **Factory sounds.** They need listening, on the FM-1's speaker and on headphones.

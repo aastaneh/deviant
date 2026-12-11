@@ -1,73 +1,160 @@
 # Deviant — manual
 
-A one-voice generative synth for the M-VAVE FM-1: sixteen synthesis engines after Mutable Instruments **Plaits**,
-a **low pass gate**, and a **generative melody sequencer** modelled on the Sting Max for Live device, with a black
-hole **reverb**, a ping-pong **delay** and a **random LFO**. No drums. Black screen, white / yellow / orange / red.
+A playable mono synth for the M-VAVE FM-1. Sixteen synthesis engines after Mutable Instruments **Plaits** go through
+a **filter** and an **amp** with an ADSR envelope (or a **low pass gate**), then a black hole **reverb** and a
+ping-pong **delay**. Keep a sound in one of **128 presets**. Play it from the keys, with velocity and pressure, or over
+**MIDI** from a sequencer. Black screen, white / yellow / orange / red.
 
 Deviant continues [FM-PLAITS](https://github.com/Narti-Live/fm1-fm-plaits) by @narti_live. The engines are C ports
 of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to Plaits, not a bit-exact copy.
 
-![The SOUND page](img/screen-sound.png)
+![The HOME page](img/screen-home.png)
 
 ## Everywhere
 
 | Control | What it does |
 |---|---|
-| **PRESETS** | Sound engine (16) |
-| **ALGORITHM** | Low pass gate: centre = pluck, clockwise = longer decay, counter-clockwise = slow attack (swell) |
-| **SELECT** | Tempo, 30–300 BPM (follows MIDI clock in instead, while a sender's clock arrives) |
+| **Keys** | Play. The last key pressed sounds (mono). Let it go and the note under it comes back, with no new attack. Velocity sets the level and can open the filter. Pressure goes where GLOBAL sends it |
+| **OCT− / OCT+** | The keys' octave, −3 to +3 |
+| **PRESETS** | Browse the presets: the next one loads at once. Unsaved edits are dropped: a `*` beside the name says there are some |
+| **ALGORITHM** | The engine (16) |
+| **SELECT** | Tempo, 30–300 BPM: it times the synced delay and MIDI clock out. While a sender's MIDI clock arrives, its tempo is used |
 | **MASTER** | Volume |
-| **PLAY** | Start / stop |
-| **SEQ** | Next page · **HOME** back to SOUND |
-| **FX** | A new melody |
-| **EDIT** | Mutate the melody a little |
-| **REC** | Back to the melody before the last FX / EDIT (press again to swap back) |
-| **ENV** | A random sound (harmonics, timbre, morph, gate) |
-| **LFO** | Random LFO on / off: harmonics, timbre and morph wander |
-| **ARP** | EVOLVE on / off: the melody mutates every 8 loops |
-| **OCT− / OCT+** | The melody's octave |
-| **Keys** | The key you press becomes the root (not on MENU) |
-| **SAVE** | Keep the melody, the sound and every setting across a power cycle. SAVE lights while there is something unsaved |
+| **SEL** (held) | K1–K4's second row on the page (shown in orange) |
+| **SAVE** | A tap saves over the preset loaded; SAVE lights while there are unsaved edits. Held: the SAVE page (below) |
+| **PLAY** | Runs the clock: MIDI Start and clock out (when MIDI OUT is on); press again to stop |
+| **LFO, ARP, SEQ, REC** | Not yet: the LFO comes in v0.3, the arpeggiator and the sequencer in v0.4 |
 
-The white keys light the steps that have notes, and the playhead moves across them.
+The header shows the preset's number and name, the page, and the tempo (red while the clock runs, EXT while a
+sender's clock sets it). Turning a knob shows its new value in the footer. The keys light while held.
 
-## Pages
+## The pages
 
-| Page | K1 | K2 | K3 | K4 |
+Each button opens its section's first page; press it again for the second.
+
+| Button | Pages |
+|---|---|
+| **HOME** | HOME |
+| **EDIT** | OSCILLATOR, then FILTER |
+| **ENV** | AMP ENV, then MOD ENV |
+| **FX** | REVERB, then DELAY |
+| **GLO** | GLOBAL, then MIDI |
+
+### HOME
+
+The engine, a scope of the voice, the amp envelope's level and the note playing.
+
+| | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
-| **SOUND** | Harmonics | Timbre | Morph | Freq (−2 … +2 octaves) |
-| **SEQ** | Root | Scale | Density | Length (1–16 steps) |
-| **GROOVE** | Speed (/16 /8 /4 /2 X1) | Triplet on / off | Chance (% of notes that play) | Slide % |
-| **REVERB** | Mix | Size | Decay (100 = FREEZE) | Tone |
-| **DELAY** | Mix | Time (1/16, 1/8T, 1/8, 3/16, 1/4, 1/2 — follows the BPM) | Feedback | — |
-| **MENU** | MIDI out on / off | LFO speed | LFO depth | — |
+| | Harmonics | Timbre | Morph | Cutoff |
+| SEL + | Resonance | Filter env amount | Glide | Reverb mix |
 
-SOUND shows the engine, a live oscilloscope and the low pass gate's shape. SEQ and GROOVE show the melody as a
-piano roll: yellow notes, red accents, orange slides, the playhead in white.
+HARMONICS, TIMBRE and MORPH are the engine's three controls, as on Plaits: what each does depends on the engine.
 
-The random LFO's slowest setting drifts over about 1½ minutes.
+**Engines:** 1 VA · 2 WAVESHAPE · 3 FM · 4 GRAIN · 5 ADDITIVE · 6 WAVETABLE · 7 CHORDS · 8 VOWEL · 9 SWARM ·
+10 NOISE · 11 PARTICLES · 12 STRING · 13 MODAL · 14 PHASE DIST · 15 TERRAIN · 16 CHIPTUNE (14–16 after the Plaits 1.2
+engines). The Plaits drum engines are left out.
 
-## Engines
+### OSCILLATOR
 
-1 VA · 2 WAVESHAPE · 3 FM · 4 GRAIN · 5 ADDITIVE · 6 WAVETABLE · 7 CHORDS · 8 VOWEL · 9 SWARM · 10 NOISE ·
-11 PARTICLES · 12 STRING · 13 MODAL · 14 PHASE DIST · 15 TERRAIN · 16 CHIPTUNE (14–16 after the Plaits 1.2 engines).
-The Plaits drum engines are left out.
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Coarse (±24 semitones) | Fine (±50 cents) | Glide (OFF, 2 ms – 4 s) | Mode |
+| SEL + | Pitch bend range (1–24 semitones) | | | |
 
-Scales: MINOR, PHRYG, DORIAN, MAJOR, PENTA− (minor pentatonic), PENTA+ (major pentatonic), WHOLE, CHROM.
+Glide slides from the note sounding to the next. Mode **MONO**: every note attacks. **LEGATO**: only a note that
+starts a phrase attacks; one played over a held note slides to it.
+
+### FILTER
+
+A state-variable filter after the engine. The picture is a sketch of its response.
+
+| | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | Type: LP, BP, HP | Cutoff (20 Hz – 20 kHz) | Resonance | Key tracking (100 %: the cutoff follows the keys from C4) |
+| SEL + | Mod envelope amount (− closes, + opens, up to 8 octaves) | Velocity amount (up to 4 octaves) | | |
+
+### AMP ENV and MOD ENV
+
+ATTACK, DECAY, SUSTAIN, RELEASE: times from 1 ms to 16 s, sustain as a level. The AMP ENV shapes the level; the MOD
+ENV sweeps the filter's cutoff (FILTER, SEL + K1).
+
+On AMP ENV, with SEL held: K1 **AMP**, ADSR or LPG; K2 velocity amount (0: every note at full level).
+
+**LPG** is FM-PLAITS's low pass gate: the envelope opens and closes the tone with the level, a pluck or a bongo when
+SUSTAIN is 0. In LPG mode STRING, MODAL and PARTICLES ring on their own, as physical models do.
+
+### REVERB
+
+MIX, SIZE, DECAY and TONE. DECAY at its top reads FRZ: the reverb freezes and holds what is in it.
+
+### DELAY
+
+MIX, TIME, FEEDBACK and SYNC. With SYNC on, TIME is a division of the tempo (1/32 to 1/2, dotted and triplet ones
+too); with it off, 20 ms to 1.47 s.
+
+### GLOBAL and MIDI
+
+The FM-1's settings, not the preset's. They are kept when you leave these pages.
+
+| GLOBAL | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | MIDI channel (OMNI, 1–16), in and out | Pressure to: OFF, TIMBRE, MORPH, CUTOFF, VIBRATO | Velocity curve: SOFT, LINEAR, HARD | Tune: A4 = 430–450 Hz |
+
+| MIDI | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| | MIDI OUT: the keys, pressure, clock and Start / Stop | CLOCK: AUTO (follow a sender's) or INT (ignore it) | PROG CHG: program changes in load presets | LOCAL: OFF, the keys only send MIDI |
+
+These pages also show **SOUND CPU**: how much of its time the sound takes, now and at its peak (red from 80 %).
+
+## Presets
+
+There are 128 slots. Slots 1–17 hold factory sounds, at least one for each engine. The rest start as INIT, a plain
+sound with the filter open.
+
+- **Browse:** turn PRESETS. A MIDI program change does the same.
+- **Save over:** tap SAVE.
+- **Save as:** hold SAVE until the SAVE page opens. Turn PRESETS for the slot (the name of what is there is shown),
+  K1 to move along the name, K2 to change a letter. Press SAVE to save, or HOME to leave without saving.
+
+The preset loaded, the octave and the tempo are kept when you save, and the GLOBAL settings when you leave their
+pages, so Deviant starts where you left it.
 
 ## MIDI
 
-- **Clock in** (USB or TRS): while a sender's clock arrives, it runs the sequencer and the header shows its tempo as
-  EXT BPM. Start, Stop and Continue start and stop Deviant. Half a second after the clock stops, the internal tempo
-  takes over again.
-- **Out** (MENU, K1 right = ON): the melody on **channel 1** over USB, accents as velocity, with MIDI clock, Start
-  and Stop while Deviant runs on its own clock.
+Over USB, on the GLOBAL channel (OMNI: any).
+
+**In:**
+- notes, with velocity;
+- pitch bend (the preset's range);
+- mod wheel (CC 1: vibrato);
+- channel and poly pressure (to GLOBAL's destination);
+- sustain (CC 64);
+- all notes off (CC 120, 123);
+- program change (presets 1–128);
+- clock, Start, Stop and Continue.
+
+**Out:** the keys' notes, velocity and pressure (as poly pressure), and clock with Start / Stop while PLAY runs it.
+
+**CCs in.** Each sets the preset's value, so a DAW can play the sound and record its changes:
+
+| CC | Parameter | CC | Parameter |
+|---|---|---|---|
+| 5 | Glide | 72 | Amp release |
+| 16 | Harmonics | 73 | Amp attack |
+| 17 | Timbre | 74 | Cutoff |
+| 18 | Morph | 75 | Amp decay |
+| 19 | Engine | 76 | Amp sustain |
+| 20 | Coarse | 77 | Filter env amount |
+| 21 | Fine | 78 | Key tracking |
+| 71 | Resonance | 91 / 92 | Reverb mix / delay mix |
 
 ## Saved data and other firmwares
 
-Deviant keeps its settings in two 4 KiB flash sectors, at 0xDC000 and 0xFC000, as other fm1-base firmwares do. It
-ignores what another firmware left there and starts from its defaults with a new melody. Pressing SAVE overwrites
-those two sectors. Back up anything you want to keep before installing Deviant.
+Deviant keeps its settings in Felucca's settings sectors (0xFC000), and the presets in two banks of 64 at 0xD8000
+and 0xDA000 (two 4 KiB sectors each, written whole and safely). It ignores what another firmware left there and
+starts from its factory presets. Saving overwrites those sectors: back up anything you want to keep before
+installing Deviant.
 
 ## Going back
 

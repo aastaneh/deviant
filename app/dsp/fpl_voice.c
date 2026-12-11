@@ -15,22 +15,14 @@
  *   notice shall be included in all copies or substantial portions of the
  *   Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  *
- * Everything that runs per sample lives in SRAM (FM1_AUDIO_CODE /
- * FM1_AUDIO_DATA) and calls no libc: the FM1 can program Flash while audio
- * runs. Tables are built once by fpl_voice_init() on the control task. */
+ * FM-PLAITS (by @narti_live) put these engines and its low pass gate on M-VAVE's FM1 SDK. Deviant runs them on
+ * fm1-base, and adds the gate (held notes), glide, bend, vibrato, the filter and the two envelopes after them.
+ * Per-sample code calls no libc. Tables are built once by fpl_voice_init() in the main loop. */
 #include "fpl_port.h"
 #include "fpl_voice.h"
-#ifndef FPL_SAMPLE_RATE_VARIABLE
 #include "fpl_audio.h"
 static float fx_dry[FM1_BLOCK_FRAMES], fx_l[FM1_BLOCK_FRAMES], fx_r[FM1_BLOCK_FRAMES];
-#endif
-
-#ifdef FPL_SAMPLE_RATE_VARIABLE /* Android app: the device chooses the rate */
-extern float fpl_sample_rate;
-#define SR fpl_sample_rate
-#else
 #define SR 44100.0f
-#endif
 #define AI static inline __attribute__((always_inline))
 #define AC FM1_AUDIO_CODE
 /* Medium helpers: one shared copy in SRAM (the FM1 flash budget is tight).
@@ -38,11 +30,15 @@ extern float fpl_sample_rate;
 #define AH static FM1_AUDIO_CODE
 #define N FM1_BLOCK_FRAMES
 
-struct fpl_params fpl = {0.5f, 0.5f, 0.5f, 0.0f, 0.0f, FPL_VA, 1};
+struct fpl_params fpl = {
+    .harmonics = 0.5f, .timbre = 0.5f, .morph = 0.5f, .engine = FPL_VA, .active = 1,
+    .filter_type = FPL_LP, .cutoff = 120.0f, .resonance = 0.0f,
+    .amp_a = 0.002f, .amp_d = 0.3f, .amp_s = 1.0f, .amp_r = 0.2f,
+    .mod_a = 0.002f, .mod_d = 0.3f, .mod_s = 0.0f, .mod_r = 0.2f};
 volatile float fpl_scope[240];
 volatile unsigned fpl_scope_ready;
 volatile float fpl_env_view;
-volatile unsigned fpl_midi_out; /* read by groove_midi_note() in audio context */
+volatile float fpl_note_view;
 
 static const char *const names[FPL_ENGINES] = {
     "VA", "WAVESHAPE", "FM", "GRAIN", "ADDITIVE", "WAVETABLE", "CHORDS", "VOWEL",
@@ -132,12 +128,16 @@ static struct vstate {
 } st;
 static float buf[N];
 static float h_s = 0.5f, t_s = 0.5f, m_s = 0.5f;
-static float note_cur = 48.0f, note_target = 48.0f;
-static unsigned trig, legato_next, glide;
-static float accent = 0.8f;
-/* LPG */
-static float env, env_peak = 1.0f, lpg1, lpg2;
-static unsigned env_stage = 2;
+static float note_cur = 48.0f, note_target = 48.0f, bend_st, vib_ph;
+static unsigned trig;
+static float velocity = 0.8f;
+/* envelopes: stage 0 attack, 1 decay, 2 sustain, 3 release, 4 idle */
+struct adsr { float v; unsigned stage; };
+static struct adsr amp_env = {0.0f, 4}, mod_env = {0.0f, 4};
+static unsigned gate;
+/* the filter (after the engine) and the low pass gate's two poles (FM-PLAITS's) */
+static struct svf vcf;
+static float lpg1, lpg2, vcf_cut_s = -1.0f;
 /* scope */
 static unsigned scope_n, scope_decim, scope_count, scope_armed;
 static float scope_prev;
@@ -507,20 +507,53 @@ static AC void reset_engine(int e)
     v->burst = 0; v->arp = 0; v->arp_count = 0;
     v->engine = e;
 }
-AC void fpl_note(unsigned note, unsigned velocity)
+/* ------------------------------------------------------------ notes */
+AC void fpl_gate_on(float note, float vel, int retrigger)
 {
-    if (!velocity || note > 127) return; /* the LPG is triggered, not gated */
-    float n = (float)note;
-    unsigned legato = legato_next && env_stage != 2;
-    legato_next = velocity & 1U;   /* odd velocity: slide into the next note */
-    accent = velocity >= 100 ? 1.0f : 0.72f;
-    note_target = n;
-    if (legato) { glide = 1; return; }
-    note_cur = n; glide = 0;
+    note_target = note;
+    velocity = clampf(vel, 0.0f, 1.0f);
+    if (!retrigger && gate) return;          /* legato: slide there, the envelopes go on */
+    if (fpl.glide <= 0.0f || amp_env.stage == 4) note_cur = note;   /* (glide only from a sounding note) */
+    gate = 1;
     trig = 1;
-    env_stage = 0;
-    env_peak = accent;
+    amp_env.stage = 0;                       /* from where it is: no click */
+    mod_env.stage = 0;
 }
+AC void fpl_gate_off(void)
+{
+    gate = 0;
+    if (amp_env.stage < 3) amp_env.stage = 3;
+    if (mod_env.stage < 3) mod_env.stage = 3;
+}
+AC void fpl_bend(float semitones) { bend_st = semitones; }
+
+/* Envelopes: the attack linear, the decay and release exponential (to -60 dB in the time given). The rates for a
+ * step of n frames are worked out once a block (adsr_set), then each step is a multiply (adsr_run). */
+struct adsr_k { float att, dk, rk, s; };
+static AC float adsr_rates(float t, float n) { return fexp2(-9.966f * n / (clampf(t, 0.0005f, 30.0f) * SR)); }
+static AC void adsr_set(struct adsr_k *k, float a, float d, float s, float r, float n)
+{
+    k->att = n / (clampf(a, 0.0005f, 30.0f) * SR);
+    k->dk = adsr_rates(d, n);
+    k->rk = adsr_rates(r, n);
+    k->s = clampf(s, 0.0f, 1.0f);
+}
+static inline __attribute__((always_inline)) void adsr_run(struct adsr *e, const struct adsr_k *k)
+{
+    if (e->stage == 0) {
+        e->v += k->att;
+        if (e->v >= 1.0f) { e->v = 1.0f; e->stage = 1; }
+    } else if (e->stage == 1) {
+        e->v = k->s + (e->v - k->s) * k->dk;
+        if (e->v - k->s < 0.0005f) { e->v = k->s; e->stage = 2; }
+    } else if (e->stage == 2) {
+        e->v = k->s;
+    } else if (e->stage == 3) {
+        e->v *= k->rk;
+        if (e->v < 0.0001f) { e->v = 0.0f; e->stage = 4; }
+    }
+}
+
 AC void fpl_render_add(int32_t *out)
 {
     int e = fpl.engine;
@@ -529,16 +562,15 @@ AC void fpl_render_add(int32_t *out)
     h_s += (fpl.harmonics - h_s) * 0.35f;
     t_s += (fpl.timbre - t_s) * 0.35f;
     m_s += (fpl.morph - m_s) * 0.35f;
-    if (glide) note_cur += (note_target - note_cur) * 0.12f;
+    /* pitch: glide (exponential, the time to get most of the way), bend, vibrato */
+    if (fpl.glide > 0.0f) note_cur += (note_target - note_cur) * (1.0f - adsr_rates(fpl.glide, (float)N));
     else note_cur = note_target;
-    float f0 = clampf(440.0f / SR * semis(note_cur + fpl.transpose - 69.0f), 0.00005f, 0.45f);
-    /* LPG timing from ALGORITHM: centre = pluck, CW = longer decay, CCW = slow attack. */
-    float lpg = clampf(fpl.lpg, -1.0f, 1.0f);
-    float attack_s = lpg < 0.0f ? 0.002f * fexp2(-lpg * 10.0f) : 0.0015f;
-    float decay_s = lpg >= 0.0f ? 0.07f * fexp2(lpg * 6.5f) : 0.35f - lpg * 1.4f;
-    float attack_inc = 1.0f / (attack_s * SR);
-    float decay_k = 1.0f - 6.9f / (decay_s * SR);
-    /* If-chain, not a switch: a jump table would live in Flash. */
+    vib_ph += 5.5f * (float)N / SR;
+    if (vib_ph >= 1.0f) vib_ph -= 1.0f;
+    float pitch = note_cur + bend_st + fpl.vibrato * fsin(vib_ph);
+    fpl_note_view = pitch;
+    float f0 = clampf(440.0f / SR * semis(pitch + fpl.transpose - 69.0f), 0.00005f, 0.45f);
+    /* If-chain, not a switch: FM-PLAITS kept jump tables out of its flash. */
     if (e == FPL_VA) e_va(f0);
     else if (e == FPL_WSHP) e_wshp(f0);
     else if (e == FPL_FM) e_fm(f0);
@@ -556,61 +588,70 @@ AC void fpl_render_add(int32_t *out)
     else if (e == FPL_TERRAIN) e_terrain(f0);
     else e_chip(f0);
     trig = 0;
-    /* Physical models ring on their own: the LPG only colours them a little. */
-    unsigned ringing = e == FPL_STRING || e == FPL_MODAL || e == FPL_PRTCL;
+    /* the mod envelope, once a block: it sweeps the cutoff */
+    struct adsr_k mk, ak;
+    adsr_set(&mk, fpl.mod_a, fpl.mod_d, fpl.mod_s, fpl.mod_r, (float)N);
+    adsr_run(&mod_env, &mk);
+    float cut = fpl.cutoff + fpl.key_track * (note_cur - 60.0f) + fpl.fenv_amount * mod_env.v * 96.0f +
+                fpl.fvel_amount * velocity * 48.0f;
+    cut = clampf(cut, 0.0f, 124.0f);
+    if (vcf_cut_s < 0.0f) vcf_cut_s = cut;
+    vcf_cut_s += (cut - vcf_cut_s) * 0.5f;
+    float res = clampf(fpl.resonance, 0.0f, 1.0f);
+    svf_set(&vcf, 20.0f / SR * semis(vcf_cut_s), 0.5f + res * res * 24.0f);
+    int ftype = fpl.filter_type, lpg_mode = fpl.amp_mode == FPL_AMP_LPG;
+    /* the amp: velocity sets the peak; the physical models ring on their own in LPG mode (FM-PLAITS) */
+    float vgain = 1.0f - clampf(fpl.avel_amount, 0.0f, 1.0f) * (1.0f - velocity);
+    unsigned ringing = lpg_mode && (e == FPL_STRING || e == FPL_MODAL || e == FPL_PRTCL);
     float active = fpl.active ? 1.0f : 0.0f;
+    adsr_set(&ak, fpl.amp_a, fpl.amp_d, fpl.amp_s, fpl.amp_r, 1.0f);
+    float drive = 1.0f + res * 0.5f;
     for (unsigned i = 0; i < N; ++i) {
-        if (env_stage == 0) {
-            env += attack_inc * env_peak;
-            if (env >= env_peak) { env = env_peak; env_stage = 1; }
-        } else if (env_stage == 1) {
-            env *= decay_k;
-            if (env < 0.0001f) { env = 0.0f; env_stage = 2; }
+        adsr_run(&amp_env, &ak);
+        float env = amp_env.v, lp, hp;
+        float x = soft(buf[i] * drive) + ((i & 1U) ? 1e-9f : -1e-9f);
+        float bp = svf_run(&vcf, x, &lp, &hp);
+        float y = ftype == FPL_BP ? bp : ftype == FPL_HP ? hp : lp;
+        if (lpg_mode) {
+            /* Low pass gate: cutoff and gain follow the envelope together. */
+            float level = ringing ? clampf(env * 1.6f + 0.25f * gate, 0.0f, 1.0f) : env;
+            float fc = 60.0f / SR * fexp2(level * 8.5f);
+            float c = fc * 6.2831853f / (1.0f + fc * 6.2831853f);
+            lpg1 += (y - lpg1) * c;
+            lpg2 += (lpg1 - lpg2) * c;
+            y = lpg2 * level;
+        } else {
+            y *= env;
         }
-        float level = ringing ? clampf(env * 1.6f + 0.25f * env_peak, 0.0f, 1.0f) : env;
-        /* Low pass gate: cutoff and gain follow the envelope together. */
-        float fc = 60.0f / SR * fexp2(level * 8.5f);
-        float c = fc * 6.2831853f / (1.0f + fc * 6.2831853f);
-        lpg1 += (buf[i] + ((i & 1U) ? 1e-9f : -1e-9f) - lpg1) * c;
-        lpg2 += (lpg1 - lpg2) * c;
-        float y = lpg2 * level * active;
-        buf[i] = y;
-#ifdef FPL_SAMPLE_RATE_VARIABLE /* Android app: its own float FX follow */
-        int32_t v = (int32_t)(soft(y * 2.0f) * 0.7f * 8388607.0f);
-        out[2 * i] += v;
-        out[2 * i + 1] += v;
-#else
-        fx_dry[i] = soft(y * 2.0f) * 0.7f;
-#endif
+        buf[i] = y * vgain * active;
+        fx_dry[i] = soft(buf[i] * 2.0f) * 0.7f;
     }
-#ifndef FPL_SAMPLE_RATE_VARIABLE
-    /* FM1: synced ping-pong delay + black-hole reverb, then the output stage. */
+    /* synced ping-pong delay + black-hole reverb, then the output stage */
     fpl_fx_run(fx_dry, fx_l, fx_r);
     for (unsigned i = 0; i < N; ++i) {
         out[2 * i] += (int32_t)(soft(fx_l[i] * 1.1f) * 0.9f * 8388607.0f);
         out[2 * i + 1] += (int32_t)(soft(fx_r[i] * 1.1f) * 0.9f * 8388607.0f);
     }
-#endif
-    fpl_env_view = env;
+    fpl_env_view = amp_env.v;
     /* Scope: capture 240 points from a rising zero crossing, ~2 periods wide. */
-    if (!fpl_scope_ready && (env > 0.05f || scope_armed)) {
+    if (!fpl_scope_ready && (amp_env.v > 0.05f || scope_armed)) {
         if (!scope_armed) {
             float period = 1.0f / f0;
             scope_decim = (unsigned)(period * 2.0f / 240.0f) + 1U;
             scope_armed = 1; scope_n = scope_count = 0;
         }
         for (unsigned i = 0; i < N && scope_armed; ++i) {
-            float s = buf[i];
+            float sm = buf[i];
             if (scope_armed == 1) {
-                if (scope_prev <= 0.0f && s > 0.0f) scope_armed = 2;
+                if (scope_prev <= 0.0f && sm > 0.0f) scope_armed = 2;
                 else if (++scope_count > 4096U) scope_armed = 2;
             }
             if (scope_armed == 2 && ++scope_count >= scope_decim) {
                 scope_count = 0;
-                fpl_scope[scope_n++] = s;
+                fpl_scope[scope_n++] = sm;
                 if (scope_n >= 240) { fpl_scope_ready = 1; scope_armed = 0; }
             }
-            scope_prev = s;
+            scope_prev = sm;
         }
     }
 }

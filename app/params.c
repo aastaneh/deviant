@@ -1,0 +1,158 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Deviant's parameters: one table for the presets, the pages' knobs, the MIDI CC map, the screen and the screen
+ * reader (DESIGN.md). Part of app.c's unity build.
+ *
+ * A preset stores its parameters as bytes, value - lo, in table order: NEVER reorder or remove a preset parameter,
+ * only add new ones before NPR (a preset saved by an older build has fewer, and the new ones take their defaults). */
+
+enum {
+    /* the preset's */
+    PR_ENGINE, PR_HARM, PR_TIMB, PR_MORPH,
+    PR_COARSE, PR_FINE, PR_GLIDE, PR_VMODE, PR_BEND,
+    PR_FTYPE, PR_CUTOFF, PR_RES, PR_KEYTRK, PR_FENV, PR_FVEL,
+    PR_AA, PR_AD, PR_AS, PR_AR, PR_AMODE, PR_AVEL,
+    PR_MA, PR_MD, PR_MS, PR_MR,
+    PR_RMIX, PR_RSIZE, PR_RDECAY, PR_RTONE,
+    PR_DMIX, PR_DTIME, PR_DFB, PR_DSYNC,
+    NPR,
+    /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
+    GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
+    NPARAM
+};
+#define NGL (NPARAM - NPR)
+#define PRESET_BYTES 48u                 /* room in the record: NPR may grow to this */
+_Static_assert(NPR <= PRESET_BYTES, "a preset record holds PRESET_BYTES parameters");
+
+/* how a value reads on the screen (param_text) */
+enum { F_NUM, F_SIGNED, F_ENGINE, F_SEMI, F_CENT, F_TIME, F_GLIDE, F_VMODE, F_FTYPE, F_HZ, F_PCT, F_AMODE, F_RDECAY,
+       F_DTIME, F_ONOFF, F_CH, F_PRESS, F_CURVE, F_HZ_A4, F_CLOCK };
+
+typedef struct {
+    const char *label;                   /* on the knob row (8 characters at most) */
+    const char *id;                      /* for the host simulator's "expect" */
+    int16_t lo, hi, def;
+    uint8_t fmt;
+    uint8_t cc;                          /* MIDI CC that sets it (0: none) */
+} param_t;
+
+static const param_t PARAM[NPARAM] = {
+    [PR_ENGINE] = {"ENGINE", "engine", 0, 15, 0, F_ENGINE, 19},
+    [PR_HARM] = {"HARMONIC", "harm", 0, 127, 64, F_NUM, 16},
+    [PR_TIMB] = {"TIMBRE", "timb", 0, 127, 64, F_NUM, 17},
+    [PR_MORPH] = {"MORPH", "morph", 0, 127, 64, F_NUM, 18},
+    [PR_COARSE] = {"COARSE", "coarse", -24, 24, 0, F_SEMI, 20},
+    [PR_FINE] = {"FINE", "fine", -50, 50, 0, F_CENT, 21},
+    [PR_GLIDE] = {"GLIDE", "glide", 0, 127, 0, F_GLIDE, 5},
+    [PR_VMODE] = {"MODE", "vmode", 0, 1, 0, F_VMODE, 0},
+    [PR_BEND] = {"BEND", "bend", 1, 24, 2, F_SEMI, 0},
+    [PR_FTYPE] = {"FILTER", "ftype", 0, 2, 0, F_FTYPE, 0},
+    [PR_CUTOFF] = {"CUTOFF", "cutoff", 0, 127, 127, F_HZ, 74},
+    [PR_RES] = {"RESO", "res", 0, 127, 0, F_NUM, 71},
+    [PR_KEYTRK] = {"KEY TRK", "keytrk", 0, 127, 0, F_PCT, 78},
+    [PR_FENV] = {"ENV AMT", "fenv", -64, 63, 0, F_SIGNED, 77},
+    [PR_FVEL] = {"VEL>CUT", "fvel", 0, 127, 0, F_NUM, 0},
+    [PR_AA] = {"ATTACK", "aa", 0, 127, 0, F_TIME, 73},
+    [PR_AD] = {"DECAY", "ad", 0, 127, 70, F_TIME, 75},
+    [PR_AS] = {"SUSTAIN", "as", 0, 127, 127, F_PCT, 76},
+    [PR_AR] = {"RELEASE", "ar", 0, 127, 60, F_TIME, 72},
+    [PR_AMODE] = {"AMP", "amode", 0, 1, 0, F_AMODE, 0},
+    [PR_AVEL] = {"VEL>AMP", "avel", 0, 127, 80, F_NUM, 0},
+    [PR_MA] = {"ATTACK", "ma", 0, 127, 0, F_TIME, 0},
+    [PR_MD] = {"DECAY", "md", 0, 127, 70, F_TIME, 0},
+    [PR_MS] = {"SUSTAIN", "ms", 0, 127, 0, F_PCT, 0},
+    [PR_MR] = {"RELEASE", "mr", 0, 127, 60, F_TIME, 0},
+    [PR_RMIX] = {"MIX", "rmix", 0, 127, 25, F_NUM, 91},
+    [PR_RSIZE] = {"SIZE", "rsize", 0, 127, 90, F_NUM, 0},
+    [PR_RDECAY] = {"DECAY", "rdecay", 0, 127, 76, F_RDECAY, 0},
+    [PR_RTONE] = {"TONE", "rtone", 0, 127, 45, F_NUM, 0},
+    [PR_DMIX] = {"MIX", "dmix", 0, 127, 0, F_NUM, 92},
+    [PR_DTIME] = {"TIME", "dtime", 0, 127, 85, F_DTIME, 0},
+    [PR_DFB] = {"FEEDBACK", "dfb", 0, 127, 55, F_NUM, 0},
+    [PR_DSYNC] = {"SYNC", "dsync", 0, 1, 1, F_ONOFF, 0},
+    [GL_CH] = {"MIDI CH", "ch", 0, 16, 0, F_CH, 0},
+    [GL_PRESS] = {"PRESSURE", "press", 0, 4, 1, F_PRESS, 0},
+    [GL_VCURVE] = {"VEL CRV", "vcurve", 0, 2, 1, F_CURVE, 0},
+    [GL_TUNE] = {"TUNE", "tune", 430, 450, 440, F_HZ_A4, 0},
+    [GL_MIDIOUT] = {"MIDI OUT", "midiout", 0, 1, 1, F_ONOFF, 0},
+    [GL_CLOCK] = {"CLOCK", "clock", 0, 1, 0, F_CLOCK, 0},
+    [GL_PC] = {"PROG CHG", "pc", 0, 1, 1, F_ONOFF, 0},
+    [GL_LOCAL] = {"LOCAL", "local", 0, 1, 1, F_ONOFF, 0},
+};
+
+static const char *const VMODE_NAME[2] = {"MONO", "LEGATO"};
+static const char *const FTYPE_NAME[3] = {"LP", "BP", "HP"};
+static const char *const AMODE_NAME[2] = {"ADSR", "LPG"};
+static const char *const PRESS_NAME[5] = {"OFF", "TIMBRE", "MORPH", "CUTOFF", "VIBRATO"};
+static const char *const CURVE_NAME[3] = {"SOFT", "LINEAR", "HARD"};
+static const char *const CLOCK_NAME[2] = {"AUTO", "INT"};
+/* the delay's synced times, in quarter notes */
+#define NDIV 12
+static const char *const DIV_NAME[NDIV] = {"1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4",
+                                           "1/2T", "1/4D", "1/2"};
+static const float DIV_Q[NDIV] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375f, 0.5f, 2.0f / 3.0f, 0.75f, 1.0f,
+                                  4.0f / 3.0f, 1.5f, 2.0f};
+
+/* ------------------------------------------------------------------ pages --- */
+enum { PG_HOME, PG_OSC, PG_FILTER, PG_AMP, PG_MOD, PG_REVERB, PG_DELAY, PG_GLOBAL, PG_MIDI, PG_SAVE, NPAGES };
+typedef struct {
+    const char *name;
+    int8_t k[4], s[4];                   /* the parameters on K1..K4, and with SEL held (-1: none) */
+} page_t;
+static const page_t PAGE[NPAGES] = {
+    [PG_HOME] = {"HOME", {PR_HARM, PR_TIMB, PR_MORPH, PR_CUTOFF}, {PR_RES, PR_FENV, PR_GLIDE, PR_RMIX}},
+    [PG_OSC] = {"OSCILLATOR", {PR_COARSE, PR_FINE, PR_GLIDE, PR_VMODE}, {PR_BEND, -1, -1, -1}},
+    [PG_FILTER] = {"FILTER", {PR_FTYPE, PR_CUTOFF, PR_RES, PR_KEYTRK}, {PR_FENV, PR_FVEL, -1, -1}},
+    [PG_AMP] = {"AMP ENV", {PR_AA, PR_AD, PR_AS, PR_AR}, {PR_AMODE, PR_AVEL, -1, -1}},
+    [PG_MOD] = {"MOD ENV", {PR_MA, PR_MD, PR_MS, PR_MR}, {-1, -1, -1, -1}},
+    [PG_REVERB] = {"REVERB", {PR_RMIX, PR_RSIZE, PR_RDECAY, PR_RTONE}, {-1, -1, -1, -1}},
+    [PG_DELAY] = {"DELAY", {PR_DMIX, PR_DTIME, PR_DFB, PR_DSYNC}, {-1, -1, -1, -1}},
+    [PG_GLOBAL] = {"GLOBAL", {GL_CH, GL_PRESS, GL_VCURVE, GL_TUNE}, {-1, -1, -1, -1}},
+    [PG_MIDI] = {"MIDI", {GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL}, {-1, -1, -1, -1}},
+    [PG_SAVE] = {"SAVE", {-1, -1, -1, -1}, {-1, -1, -1, -1}},
+};
+
+/* ----------------------------------------------------------- the factory --- */
+/* A factory preset: a name and the values that differ from the defaults (PARAM[].def), as {parameter, value} pairs
+ * ending with {-1, 0}. Slots 1..NFACTORY hold them until the player saves over one; the rest start as INIT. */
+typedef struct {
+    const char *name;
+    int16_t set[24][2];
+} factory_t;
+
+static const factory_t FACTORY[] = {
+    {"SOFT SAW", {{PR_ENGINE, 0}, {PR_HARM, 70}, {PR_TIMB, 30}, {PR_CUTOFF, 80}, {PR_RES, 30}, {PR_FENV, 24},
+                  {PR_MD, 60}, {PR_AA, 10}, {PR_AR, 70}, {-1, 0}}},
+    {"RUBBER BASS", {{PR_ENGINE, 0}, {PR_HARM, 20}, {PR_TIMB, 100}, {PR_COARSE, -12}, {PR_CUTOFF, 45}, {PR_RES, 70},
+                     {PR_FENV, 40}, {PR_MD, 50}, {PR_AS, 90}, {PR_AR, 30}, {PR_GLIDE, 40}, {PR_VMODE, 1},
+                     {PR_RMIX, 5}, {-1, 0}}},
+    {"FOLD LEAD", {{PR_ENGINE, 1}, {PR_HARM, 60}, {PR_TIMB, 80}, {PR_MORPH, 40}, {PR_GLIDE, 30}, {PR_VMODE, 1},
+                   {PR_CUTOFF, 100}, {PR_DMIX, 35}, {PR_DTIME, 60}, {-1, 0}}},
+    {"FM BELL", {{PR_ENGINE, 2}, {PR_HARM, 90}, {PR_TIMB, 70}, {PR_MORPH, 20}, {PR_AD, 95}, {PR_AS, 0},
+                 {PR_AR, 95}, {PR_RMIX, 50}, {PR_RSIZE, 110}, {-1, 0}}},
+    {"GRAIN CHOIR", {{PR_ENGINE, 3}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 80}, {PR_AA, 70}, {PR_AR, 90},
+                     {PR_RMIX, 70}, {PR_RDECAY, 100}, {-1, 0}}},
+    {"ORGAN", {{PR_ENGINE, 4}, {PR_HARM, 40}, {PR_TIMB, 90}, {PR_MORPH, 30}, {PR_AR, 30}, {PR_RMIX, 30}, {-1, 0}}},
+    {"WAVE SWEEP", {{PR_ENGINE, 5}, {PR_HARM, 60}, {PR_TIMB, 20}, {PR_MORPH, 50}, {PR_CUTOFF, 70}, {PR_RES, 50},
+                    {PR_FENV, 40}, {PR_MA, 80}, {PR_MD, 100}, {PR_MS, 40}, {PR_AA, 40}, {-1, 0}}},
+    {"CHORD STAB", {{PR_ENGINE, 6}, {PR_HARM, 40}, {PR_TIMB, 70}, {PR_AD, 55}, {PR_AS, 0}, {PR_AR, 50},
+                    {PR_DMIX, 40}, {PR_DTIME, 70}, {PR_RMIX, 35}, {-1, 0}}},
+    {"VOWELS", {{PR_ENGINE, 7}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 30}, {PR_GLIDE, 25}, {PR_VMODE, 1},
+                {PR_RMIX, 40}, {-1, 0}}},
+    {"SWARM PAD", {{PR_ENGINE, 8}, {PR_HARM, 80}, {PR_TIMB, 50}, {PR_MORPH, 60}, {PR_CUTOFF, 90}, {PR_AA, 85},
+                   {PR_AR, 100}, {PR_RMIX, 80}, {PR_RSIZE, 120}, {PR_RDECAY, 105}, {-1, 0}}},
+    {"WIND", {{PR_ENGINE, 9}, {PR_HARM, 70}, {PR_TIMB, 60}, {PR_MORPH, 90}, {PR_AA, 80}, {PR_AR, 100},
+              {PR_RMIX, 60}, {-1, 0}}},
+    {"RAIN DROPS", {{PR_ENGINE, 10}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 50}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
+                    {PR_RMIX, 60}, {PR_DMIX, 30}, {-1, 0}}},
+    {"PLUCKED", {{PR_ENGINE, 11}, {PR_HARM, 60}, {PR_TIMB, 70}, {PR_MORPH, 80}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 85},
+                 {PR_RMIX, 35}, {-1, 0}}},
+    {"MALLET", {{PR_ENGINE, 12}, {PR_HARM, 40}, {PR_TIMB, 60}, {PR_MORPH, 60}, {PR_AMODE, 1}, {PR_AS, 0}, {PR_AD, 90},
+                {PR_RMIX, 40}, {-1, 0}}},
+    {"PHASE KEYS", {{PR_ENGINE, 13}, {PR_HARM, 50}, {PR_TIMB, 50}, {PR_MORPH, 30}, {PR_AD, 80}, {PR_AS, 50},
+                    {PR_DMIX, 25}, {-1, 0}}},
+    {"TERRAIN", {{PR_ENGINE, 14}, {PR_HARM, 60}, {PR_TIMB, 40}, {PR_MORPH, 70}, {PR_CUTOFF, 95}, {PR_RES, 40},
+                 {PR_FENV, 20}, {PR_RMIX, 40}, {-1, 0}}},
+    {"CHIP ARP", {{PR_ENGINE, 15}, {PR_HARM, 50}, {PR_TIMB, 60}, {PR_MORPH, 40}, {PR_AR, 20}, {PR_DMIX, 30},
+                  {PR_DTIME, 55}, {-1, 0}}},
+};
+#define NFACTORY ((int)(sizeof FACTORY / sizeof FACTORY[0]))

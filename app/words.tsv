@@ -5,3 +5,14 @@ DEVIANT	deviant
 LPG	low pass gate
 BPM	beats per minute
 FRZ	freeze
+ADSR	A D S R
+LP	low pass
+BP	band pass
+HP	high pass
+ST	semitones
+CT	cents
+MS	milliseconds
+RESO	resonance
+CRV	curve
+TRK	tracking
+OMNI	omni
