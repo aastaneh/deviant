@@ -11,7 +11,7 @@ Play it:
 - from the 64-step **sequencer**, which records from the keys or **generates** a pattern in a key;
 - over **MIDI**.
 
-Black screen, a colour for each section. This manual is for **v0.5**.
+Black screen, a colour for each section. This manual is for **v0.6**.
 
 The engines are C ports of the published Plaits source code (© Emilie Gillet, MIT): close in spirit to Plaits, not a
 bit-exact copy.

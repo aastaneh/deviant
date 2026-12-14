@@ -7,7 +7,8 @@ from its own 64-step sequencer (recorded from the keys, or generated in a key), 
 
 ![Deviant's boot screen](app/docs/img/screen-boot.png) ![Deviant's HOME page](app/docs/img/screen-home.png) ![Deviant's SEQUENCER page](app/docs/img/screen-seq.png)
 
-**Status: v0.5, the first release.** Played and tested on a real FM-1:
+**Status: v0.6.** New: GLOBAL's SPEAKER setting silences the FM-1 while a computer records it over USB (tried on an
+FM-1). Played and tested on a real FM-1 for v0.5, the first release:
 - **Voices:** four-voice POLY, as well as MONO and LEGATO.
 - **CPU:** the heaviest patch (MODAL, 4 voices, low pass gate, FLANGER) peaks in the high 60s % of SOUND CPU, with
   no audible artifacts.
@@ -57,11 +58,11 @@ needs Python 3 with Pillow.
 
 ## Install on an FM-1
 
-Back up your FM-1 first. Download `deviant-0.5.fwsc` from the
+Back up your FM-1 first. Download `deviant-0.6.fwsc` from the
 [releases](https://github.com/aastaneh/deviant/releases), built from source on GitHub. Then, with Python 3 and fm1-base's
 MIDI tools (`cd base && uv sync --frozen --group device`):
 
-    base/.venv/bin/python base/tools/fm1_install.py --classic deviant-0.5.fwsc
+    base/.venv/bin/python base/tools/fm1_install.py --classic deviant-0.6.fwsc
 
 A build of your own installs the same way, from `app/build/deviant.fwsc`. Installing a newer Deviant keeps your
 presets, patterns and settings.
