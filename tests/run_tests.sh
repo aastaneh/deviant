@@ -30,6 +30,7 @@ run host-lfo $B/host/deviant_host app/tests/lfo.txt $B/host
 run host-cyc $B/host/deviant_host app/tests/cyc.txt $B/host
 run host-patterns $B/host/deviant_host app/tests/patterns.txt $B/host
 run host-poly $B/host/deviant_host app/tests/poly.txt $B/host
+run host-speaker $PY tests/speaker_test.py $B/host/deviant_host $OUT/speaker
 run host-screens $B/host/deviant_host app/tests/screens.txt app/docs/img
 if [ -f $B/deviant.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/deviant.fwsc"

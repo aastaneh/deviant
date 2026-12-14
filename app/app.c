@@ -181,6 +181,9 @@ typedef struct {
     int16_t gl[NGL];
 } settings_t;
 static settings_t saved_set;
+#define SET_V05_LEN 24                   /* v0.5's record: eight globals, GL_CH .. GL_LOCAL */
+#define SET_V05_NGL 8u
+_Static_assert(sizeof(settings_t) > SET_V05_LEN, "v0.5's settings are told by their length");
 
 static volatile uint16_t tempo = 120;    /* BPM, the internal clock's (30 .. 300) */
 static int8_t octave;                    /* the keys' octave, -3 .. +3 (key 0 is F3) */
@@ -200,13 +203,16 @@ static void settings_take(settings_t *s)
 static void settings_load(void)
 {
     settings_t s;
-    uint32_t i;
+    uint32_t i, ngl;
+    int len;
     for (i = NPR; i < NPARAM; i++)
         val[i] = PARAM[i].def;
-    if (plat_store_load(OBJ_SETTINGS, &s, sizeof s) == (int)sizeof s && s.magic == SET_MAGIC) {
+    len = plat_store_load(OBJ_SETTINGS, &s, sizeof s);
+    if ((len == (int)sizeof s || len == SET_V05_LEN) && s.magic == SET_MAGIC) {
+        ngl = len == SET_V05_LEN ? SET_V05_NGL : NGL;   /* (v0.5's: the newer ones keep their defaults) */
         tempo = (uint16_t)clamp(s.tempo, 30, 300);
         octave = (int8_t)clamp(s.octave, -3, 3);
-        for (i = 0; i < NGL; i++)
+        for (i = 0; i < ngl; i++)
             val[NPR + i] = (int16_t)pclamp((int)(NPR + i), s.gl[i]);
         slot_load(s.slot);
     } else {
@@ -852,14 +858,22 @@ static void voice_params(uint32_t n)
 /* ------------------------------------------------------------ the sound --- */
 static int32_t block[2 * FPL_BLOCK];
 static float gain_now;
+static float spk_now = -1.0f;            /* the FM-1's own output, 0 (GLOBAL SPEAKER OFF) .. 1; < 0: the first block takes it */
+static int32_t usb_block[2 * APP_BLOCK]; /* the last render as it was before SPEAKER: what the USB recording gets */
 static volatile uint8_t cpu_now, cpu_peak;   /* the render's share of its time, %: the last, and the most (decaying) */
+
+#define SPK_STEP (1.0f / 256.0f)         /* a power of two: the ramp lands on 0 and 1 exactly */
+static float spk_step(float d) { return d > SPK_STEP ? SPK_STEP : d < -SPK_STEP ? -SPK_STEP : d; }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t at, i;
     float gain = (float)master_q12 / 4096.0f;   /* MASTER, read once a block */
     uint32_t t0 = plat_ticks24(), pct;
+    const float spk = val[GL_SPEAKER] ? 1.0f : 0.0f;
     static uint8_t vmode_was;
+    if (spk_now < 0.0f)
+        spk_now = spk;
     if (val[PR_VMODE] != vmode_was) {    /* MONO / LEGATO / POLY changed (or a preset did): the voices start over */
         vmode_was = (uint8_t)val[PR_VMODE];
         voices_release();
@@ -876,11 +890,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         fpl_render_add(block);
         for (i = 0; i < m; i++) {
             gain_now += (gain - gain_now) * 0.004f;    /* ~5 ms: turning MASTER does not click */
-            lr[2 * (at + i)] = (int32_t)((float)block[2 * i] * gain_now);
-            lr[2 * (at + i) + 1] = (int32_t)((float)block[2 * i + 1] * gain_now);
+            spk_now += spk_step(spk - spk_now);     /* ~6 ms, to exactly 0 or 1 */
+            usb_block[2 * (at + i)] = (int32_t)((float)block[2 * i] * gain_now);
+            usb_block[2 * (at + i) + 1] = (int32_t)((float)block[2 * i + 1] * gain_now);
+            lr[2 * (at + i)] = (int32_t)((float)usb_block[2 * (at + i)] * spk_now);
+            lr[2 * (at + i) + 1] = (int32_t)((float)usb_block[2 * (at + i) + 1] * spk_now);
         }
         frames += m;
     }
+    /* what the computer plays through the FM-1 goes silent too: it may be our own sound, monitored back */
+    plat_usb_play_gain((uint32_t)(spk_now * 4096.0f));
     /* the time it took, against the time the frames last (24 ticks a microsecond) */
     pct = (plat_ticks24() - t0) * 100u / (n * (PLAT_TICKS_PER_US * 1000000u / SR) + 1u);
     cpu_now = (uint8_t)(pct > 255u ? 255u : pct);
@@ -888,6 +907,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         cpu_peak = cpu_now;
     else if (!(frames & 0x3FFFu) && cpu_peak)
         cpu_peak--;                      /* (a point every 0.37 s) */
+}
+
+/* the USB recording (app.h APP_USB_CAPTURE): the sound at MASTER, whatever SPEAKER says. Called after each render */
+const int32_t *app_usb_capture(const int32_t *lr, uint32_t n)
+{
+    (void)lr, (void)n;
+    return usb_block;
 }
 
 void app_panic(void)
@@ -1692,6 +1718,8 @@ static void header(void)
         cv_rect(84 + (int32_t)i * 6, 23, 4, 4, i == ui.page ? D_ACC : D_DIM);
     int_text((int32_t)bpm, t);
     text_cat(t, ext_on ? " EXT" : " BPM");
+    if (!val[GL_SPEAKER])                /* why the FM-1 is silent */
+        cv_text(236 - text_w(&FONT_T, "SPK OFF"), 4, &FONT_T, "SPK OFF", D_ALERT);
     cv_text(236 - text_w(&FONT_XS, t), 19, &FONT_XS, t, running ? D_ALERT : ext_on ? D_INK : D_GRAY);
     cv_rect(0, 31, 240, 1, D_CELL);
     cv_blit(0, 0);
@@ -2219,6 +2247,7 @@ static void draw(void)
         scope_take();
     s[0] = sig_mix(sig_mix(2166136261u, &bpm, sizeof bpm), ed_name, sizeof ed_name) ^
            (ui.page | (uint32_t)running << 4 | (uint32_t)ext_on << 5 | (uint32_t)ui.dirty << 6 | (uint32_t)slot << 8);
+    s[0] ^= (uint32_t)!val[GL_SPEAKER] << 16;
     s[1] = mid_sig();
     s[2] = sig_mix(sig_mix(2166136261u ^ (uint32_t)msg ^ (uint32_t)ui.shift << 1 ^ (uint32_t)ui.page << 2 ^
                                (uint32_t)ui.mslot << 8, v, sizeof v),
@@ -2392,6 +2421,11 @@ int app_expect(const char *what, int *got)
         *got = last_vel;
     else if (!strcmp(what, "pressure"))
         *got = (int)((midi_press > key_press ? midi_press : key_press) * 127.0f + 0.5f);
+    else if (!strcmp(what, "save_v05")) {    /* keeps the settings as v0.5 wrote them (0: saved), for the next reboot */
+        settings_t s5;
+        settings_take(&s5);
+        *got = plat_store_save(OBJ_SETTINGS, &s5, SET_V05_LEN);
+    }
     else if (!strcmp(what, "name"))      /* the first two letters, as a number: 'S' * 256 + 'O' */
         *got = (uint8_t)ed_name[0] << 8 | (uint8_t)ed_name[1];
     else

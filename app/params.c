@@ -25,6 +25,7 @@ enum {
     NPR,
     /* the global settings (GLOBAL and MIDI pages; kept with the settings, not in presets) */
     GL_CH = NPR, GL_PRESS, GL_VCURVE, GL_TUNE, GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL,
+    GL_SPEAKER,                          /* v0.6 (only ever added at the end: settings_load) */
     GL_END,
     /* v0.4, the patterns (patterns.c: kept with the patterns, not in presets or the settings): the arpeggiator, the
      * sequencer (LEN .. GATE are the pattern's own), GENERATE */
@@ -150,6 +151,7 @@ static const param_t PARAM[NPARAM] = {
     [GL_CLOCK] = {"CLOCK", "clock", 0, 1, 0, F_CLOCK, 0},
     [GL_PC] = {"PROG CHG", "pc", 0, 1, 1, F_ONOFF, 0},
     [GL_LOCAL] = {"LOCAL", "local", 0, 1, 1, F_ONOFF, 0},
+    [GL_SPEAKER] = {"SPEAKER", "speaker", 0, 1, 1, F_ONOFF, 0},
     [PL_AMODE] = {"MODE", "arpmode", 0, 4, 0, F_ARPMODE, 0},
     [PL_AOCT] = {"OCTAVES", "arpoct", 1, 4, 1, F_NUM, 0},
     [PL_ARATE] = {"RATE", "arprate", 0, 5, 3, F_SDIV, 0},
@@ -236,7 +238,7 @@ static const page_t PAGE[NPAGES] = {
     [PG_MOD] = {"MOD ENV", {PR_MA, PR_MD, PR_MS, PR_MR}, {-1, -1, -1, -1}},
     [PG_REVERB] = {"REVERB", {PR_RMIX, PR_RSIZE, PR_RDECAY, PR_RTONE}, {-1, -1, -1, -1}},
     [PG_DELAY] = {"DELAY", {PR_DMIX, PR_DTIME, PR_DFB, PR_DSYNC}, {-1, -1, -1, -1}},
-    [PG_GLOBAL] = {"GLOBAL", {GL_CH, GL_PRESS, GL_VCURVE, GL_TUNE}, {-1, -1, -1, -1}},
+    [PG_GLOBAL] = {"GLOBAL", {GL_CH, GL_PRESS, GL_VCURVE, GL_TUNE}, {GL_SPEAKER, -1, -1, -1}},
     [PG_MIDI] = {"MIDI", {GL_MIDIOUT, GL_CLOCK, GL_PC, GL_LOCAL}, {-1, -1, -1, -1}},
     [PG_LFO] = {"LFO", {PR_LSHAPE, PR_LRATE, PR_LSYNC, PR_LRETRIG}, {-1, -1, -1, -1}},
     /* MATRIX: K1 picks the slot (app.c), K2..K4 its source, destination and amount: slot 1's here (MSLOT_P) */

@@ -77,7 +77,7 @@ and pressure. Each button opens the page its label names; pressing it again step
 | MOD ENV | Attack | Decay | Sustain | Release | — | — | — | — |
 | REVERB | Mix | Size | Decay (max = freeze) | Tone | — | — | — | — |
 | DELAY | Mix | Time (synced divisions or free) | Feedback | Sync on / off | — | — | — | — |
-| GLOBAL | MIDI channel (1–16, omni) | Pressure → (off, timbre, morph, cutoff, vibrato) | Velocity curve | Tune (A4 Hz) | — | — | — | — |
+| GLOBAL | MIDI channel (1–16, omni) | Pressure → (off, timbre, morph, cutoff, vibrato) | Velocity curve | Tune (A4 Hz) | Speaker (on, off: USB audio only) | — | — | — |
 | MIDI | MIDI out on / off | Clock (auto / internal) | Program change in on / off | Local on / off | — | — | — | — |
 
 HOME shows the preset's number and name, the engine, the scope and the four values. Every page keeps the header

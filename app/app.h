@@ -14,6 +14,10 @@ void app_splash(void);
 
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 
+#define APP_USB_CAPTURE                  /* the USB recording's frames are the app's: GLOBAL SPEAKER OFF silences the FM-1,
+                                          * not the recording */
+const int32_t *app_usb_capture(const int32_t *lr, uint32_t n);
+
 /* the store: the app's settings, the panel calibration (the platform's), the presets (four banks: 40, 40, 40 and 8
  * records of 96 bytes; 40 make PLAT_STORE_MAX) and the patterns, and their flash offsets */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BANK0, OBJ_BANK1, OBJ_BANK2, OBJ_PLAY, OBJ_BANK3, OBJ_NOBJ };

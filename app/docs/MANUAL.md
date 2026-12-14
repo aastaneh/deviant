@@ -256,6 +256,11 @@ The FM-1's settings, not the preset's. They are kept when you leave these pages.
 | GLOBAL | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
 | | MIDI channel (OMNI, 1–16), in and out | Pressure to: OFF, TIMBRE, MORPH, CUTOFF, VIBRATO | Velocity curve: SOFT, LINEAR, HARD | Tune: A4 = 430–450 Hz |
+| SEL + | SPEAKER: ON or OFF | | | |
+
+**SPEAKER OFF** is for recording over USB: the FM-1 itself goes silent, and the computer still gets the sound. It
+silences the headphones too, and anything the computer plays through the FM-1. MASTER still sets the level the computer
+records, so leave it up. While it is off, the header shows **SPK OFF**. It is kept when you switch the FM-1 off.
 
 | MIDI | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
