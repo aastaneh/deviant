@@ -39,3 +39,14 @@ All of the above passed on an FM-1:
 - Steps 1–4 went Deviant → Bodhi 0.4 → Deviant → V15 → Deviant.
 - Step 5 was cut off at 5 % of the write, and the second install finished it.
 - Preset 22 survived the round trip through Bodhi. V15 erased it.
+
+## v0.6 (2026-12-13)
+
+Steps 0–5 passed, with the release's own `.fwsc`:
+- Steps 1–4 went Deviant → Bodhi 0.4 → Deviant → V15 → Deviant.
+- Step 5 was cut off twice at the write: at 5 % by killing the installer, and at 13 % by pulling the cable. Both
+  times the FM-1 waited in update mode, and the second install finished it.
+- Preset 22 survived the round trip through Bodhi, and the pulled cable. V15 erased it.
+
+GLOBAL SPEAKER, the new setting, was tried on the FM-1 with a development build of the same code. The checks by hand
+(no click when saving, a power cycle, the MIDI list) were not run again for v0.6.
